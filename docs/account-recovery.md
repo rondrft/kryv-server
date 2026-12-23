@@ -10,6 +10,9 @@ with a recovery code.
 - **Lost a passkey**: sign in with GitHub or with another passkey, and remove the lost one.
 - **Lost GitHub**: sign in with a passkey or a recovery code. The account does not depend on GitHub for
   anything else.
+- **Lost or stolen computer**: remove it from another one. If it had been used to sign in shortly before, whoever
+  had it could have added a passkey or created recovery codes, which outlive the computer. So also look at the list
+  of passkeys and create new codes.
 - **Lost everything**: nobody can recover the account. There is no support address that could be deceived
   into giving it to somebody else. A computer that is still signed in keeps working, and the vault on each
   computer never needed the account.

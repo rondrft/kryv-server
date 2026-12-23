@@ -54,6 +54,8 @@ logging:
     # Both can write parameters, which here are tokens, at more detailed levels.
     org.springframework.web: INFO
     org.springframework.jdbc: INFO
+    # Writes whole requests at its most detailed level.
+    org.apache.coyote: INFO
 kryv:
   public-url: ${KRYV_PUBLIC_URL:http://localhost:8080}
   github:

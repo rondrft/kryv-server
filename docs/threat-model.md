@@ -21,13 +21,20 @@ the proxy in front of it stores is up to whoever runs it.
 
 **Somebody without an account.** Everything needs a session, except the pages to sign in, and a test
 fails if a new method forgets it. Every request is limited in size and rate before anything else, and a
-large body is read only for somebody with a session. An IPv6 network of 64 bits counts as one address.
+large body is read only for somebody with a session. An IPv6 network of 64 bits counts as one address, and
+a range of 48 bits as ten.
 
 **Another user.** Every query has the account of the session. What belongs to somebody else answers the
 same as what does not exist. An account synchronizes two things at once at most, and waits without using
-a connection of the database, so it cannot take the place of the others.
+a connection of the database, so it cannot take the place of the others. There are 64 turns for everybody, so many
+accounts together could take them all, as could anybody who reads the answers slowly. The proxy has to limit the
+connections of each address.
 
-**Somebody with a stolen token.** It is useless without the key of its device: every request is signed.
+The number of projects is a limit for the client as it is: one that somebody changes can hide projects inside others
+or mark them as deleted. The limits of size and of records do not depend on that.
+
+**Somebody with a stolen token.** It is useless without the key of its device: every request is signed. The
+signature covers the body, so until the body arrives, some seconds at most, they can take a turn of the account.
 A captured request works once, and it was already used. TLS protects them in the first place.
 
 **Somebody with a copy of the database.** There are no usable tokens, codes or passwords, only hashes of
@@ -70,6 +77,7 @@ noticing. It can still:
   types that have them hide them in their text.
 - Errors have a code and nothing else. Unexpected ones log the class and the place, not the message.
 - The log of security events has a kind, a time and ids. It lasts 90 days, or until the account is deleted.
+  The name of a device that was removed lasts the same. Its public key stays, so that nobody can register it again.
 - No other site can call it: there is no CORS, and requests with a session need headers that a page of
   another site cannot send. The pages have a strict content policy, and the confirmation has a token. The
   form of the recovery code does not: its cookie is not sent from another site, but it would be from

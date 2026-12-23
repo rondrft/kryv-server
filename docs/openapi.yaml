@@ -540,11 +540,11 @@ components:
     Change:
       type: object
       additionalProperties: false
-      required: [id, project, base]
+      required: [id, project, base, deleted, history]
       properties:
         id: {$ref: "#/components/schemas/Bytes16"}
         project: {$ref: "#/components/schemas/Bytes16", description: "Cannot change."}
         base: {type: integer, minimum: 0, description: "Revision that it replaces. The new one is the next."}
-        deleted: {type: boolean}
+        deleted: {type: boolean, description: "It does not count as a project, although it can have contents."}
         history: {type: boolean, description: "A previous value. It cannot change and lasts as long as the plan says."}
         payload: {type: [string, "null"], description: "Ciphertext. Nothing removes it from the server."}

@@ -26,7 +26,9 @@ the old one: nobody has to sign in again.
 
 It needs a proxy with TLS 1.2 or later that:
 
-- replaces `X-Forwarded-For` instead of adding to it, if `KRYV_FORWARD_HEADERS` is on;
+- replaces `X-Forwarded-For` instead of adding to it, if `KRYV_FORWARD_HEADERS` is on, with the address alone:
+  with a port, each connection would count as another address;
+- limits the size of the bodies and how long they take, and the connections of each address;
 - does not change the path or the query, because they are signed;
 - does not log the query of `/v1/auth/`, which has codes that last a few seconds;
 - does not cache anything.
