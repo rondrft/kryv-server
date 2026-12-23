@@ -35,6 +35,9 @@ class RequestFilter extends OncePerRequestFilter {
     private static final int PUSH = 3 * 1024 * 1024;
     /** In total. The server only limits the wait for each part. */
     private static final Duration READING = Duration.ofSeconds(60);
+    /** Bytes per second, after a start. The signature comes at the end, so until then it can be anybody. */
+    private static final long SLOWEST = 16 * 1024;
+    private static final Duration START = Duration.ofSeconds(8);
 
     private final RateLimiter limiter;
     private final Sessions sessions;
@@ -80,13 +83,19 @@ class RequestFilter extends OncePerRequestFilter {
     /** Whose the token seems to be. The signature is checked later, because it covers the body. */
     private UUID account(HttpServletRequest request) {
         String header = Optional.ofNullable(request.getHeader("Authorization")).orElse("");
-        return Optional.of(header)
+        Sessions.Found found = Optional.of(header)
                 .filter(it -> it.startsWith("Bearer "))
                 .map(it -> it.substring("Bearer ".length()))
                 .filter(it -> Secrets.decode(it).isPresent())
                 .flatMap(sessions::findByAccess)
-                .orElseThrow(ApiException::session)
-                .account();
+                .orElseThrow(ApiException::session);
+        if (found.isDeviceRevoked()) {
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "revoked");
+        }
+        if (found.isRevoked() || found.isExpired()) {
+            throw ApiException.session();
+        }
+        return found.account();
     }
 
     private static void read(HttpServletRequest request, HttpServletResponse response, FilterChain chain, int limit)
@@ -105,14 +114,16 @@ class RequestFilter extends OncePerRequestFilter {
         }
         ByteArrayOutputStream body = new ByteArrayOutputStream();
         byte[] buffer = new byte[8192];
-        long end = System.nanoTime() + READING.toNanos();
+        long start = System.nanoTime();
         ServletInputStream input = request.getInputStream();
         for (int count = input.read(buffer); count >= 0; count = input.read(buffer)) {
             body.write(buffer, 0, count);
             if (body.size() > limit) {
                 throw tooLarge();
             }
-            if (System.nanoTime() - end > 0) {
+            Duration taken = Duration.ofNanos(System.nanoTime() - start);
+            Duration allowed = START.plus(Duration.ofMillis(body.size() * 1000L / SLOWEST));
+            if (taken.compareTo(allowed) > 0 || taken.compareTo(READING) > 0) {
                 throw new ApiException(HttpStatus.REQUEST_TIMEOUT, "slow");
             }
         }

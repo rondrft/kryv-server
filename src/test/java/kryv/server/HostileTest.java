@@ -106,6 +106,36 @@ class HostileTest extends ServerTest {
         }
     }
 
+    @Test
+    void oldTokensDoNotTakeTheTurnOfAnybody() throws Exception {
+        String user = newUser();
+        TestDevice owner = device(user);
+        TestDevice thief = device(user);
+        assertThat(owner.call("DELETE", "/v1/devices/" + thief.id).status()).isEqualTo(204);
+        try (Socket one = drip(thief.access);
+                Socket two = drip(thief.access)) {
+            assertThat(new String(one.getInputStream().readNBytes(12), StandardCharsets.US_ASCII))
+                    .isEqualTo("HTTP/1.1 401");
+            assertThat(owner.call("GET", "/v1/sync/pull?after=0").status()).isEqualTo(200);
+        }
+        String old = owner.access;
+        pass(Duration.ofHours(1));
+        try (Socket one = drip(old)) {
+            assertThat(new String(one.getInputStream().readNBytes(12), StandardCharsets.US_ASCII))
+                    .isEqualTo("HTTP/1.1 401");
+        }
+    }
+
+    @Test
+    void aBodyThatHardlyArrivesGivesItsTurnBack() throws Exception {
+        TestDevice owner = device(newUser());
+        try (Socket one = drip(owner.access);
+                Socket two = drip(owner.access)) {
+            Thread.sleep(500);
+            assertThat(owner.call("GET", "/v1/sync/pull?after=0").status()).isEqualTo(200);
+        }
+    }
+
     private static String ticket(TestDevice device) {
         String url = device.call("POST", "/v1/passkeys", Map.of("name", "Fake")).json().path("url").asString();
         return url.replaceAll(".*#", "");
