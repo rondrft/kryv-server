@@ -60,7 +60,8 @@ public class WaysIn {
     /** Replaces the recovery codes. Each has 100 random bits, so its hash needs no salt. */
     @Transactional
     public List<String> createCodes(UUID account, UUID device) {
-        accounts.lock(account);
+        accounts.lock(account, device);
+        accounts.endSignIns(account);
         db.sql("DELETE FROM recovery_code WHERE account_id = ?").param(account).update();
         List<String> codes = new ArrayList<>();
         for (int i = 0; i < CODES; i++) {
@@ -95,7 +96,8 @@ public class WaysIn {
     /** Disconnects a provider, so that losing that account does not lose this one. */
     @Transactional
     public void removeProvider(UUID account, UUID device, String provider) {
-        accounts.lock(account);
+        accounts.lock(account, device);
+        accounts.endSignIns(account);
         int removed = db.sql("DELETE FROM identity WHERE account_id = ? AND provider = ?")
                 .params(account, provider)
                 .update();

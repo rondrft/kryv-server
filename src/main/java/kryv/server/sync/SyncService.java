@@ -36,7 +36,9 @@ import org.springframework.transaction.annotation.Transactional;
 class SyncService {
     static final int MOST_RECORDS = 500;
     static final int LARGEST_RECORD = 256 * 1024;
-    private static final int LARGEST_LINK = 64 * 1024;
+    /** A link has a header and some bytes for each record. More would be storage that nobody needs. */
+    private static final int LINK_HEADER = 256;
+    private static final int LINK_ENTRY = 128;
     /** Nonce, tag, and the first block of padding. */
     private static final int SMALLEST_RECORD = 40;
     private static final int LARGEST_PAGE = 4 * 1024 * 1024;
@@ -61,12 +63,12 @@ class SyncService {
     @Transactional
     Head push(Caller caller, Push push) {
         byte[] previous = Input.bytes(push.previous(), 32);
-        byte[] contents = Input.bytes(push.link(), 1, LARGEST_LINK);
-        byte[] code = Input.bytes(push.code(), 32);
         List<Checked> changes = check(push.records());
+        byte[] contents = Input.bytes(push.link(), 1, LINK_HEADER + LINK_ENTRY * changes.size());
+        byte[] code = Input.bytes(push.code(), 32);
 
         UUID account = caller.account();
-        Settings.Plan plan = accounts.lock(account);
+        Settings.Plan plan = accounts.lock(account, caller.device());
         Accounts.Usage before = accounts.usage(account);
         Chain chain = chain(account);
         Map<ByteBuffer, Current> current = current(account, changes);
@@ -111,7 +113,11 @@ class SyncService {
                     .update();
         }
         requireProjects(account, seq);
-        requireRoom(plan, before, accounts.usage(account));
+        db.sql("UPDATE account SET link_bytes = link_bytes + ? WHERE id = ?")
+                .params(contents.length, account)
+                .update();
+        boolean isRemoval = changes.stream().allMatch(change -> change.payload() == null);
+        requireRoom(plan, before, accounts.usage(account), isRemoval);
         byte[] head = Secrets.sha256(contents, code);
         db.sql("INSERT INTO link (account_id, seq, contents, code, created_at) VALUES (?, ?, ?, ?, ?)")
                 .params(account, seq, contents, code, now)
@@ -177,7 +183,8 @@ class SyncService {
                 WHERE r.account_id = ? AND r.seq = ? AND r.payload IS NOT NULL AND NOT r.is_deleted
                   AND NOT EXISTS (
                       SELECT 1 FROM record p
-                      WHERE p.account_id = r.account_id AND p.id = r.project_id AND p.payload IS NOT NULL
+                      WHERE p.account_id = r.account_id AND p.id = r.project_id AND p.id = p.project_id
+                        AND p.payload IS NOT NULL
                         AND (r.is_history OR NOT p.is_deleted))""")
                 .params(account, seq)
                 .query(Long.class)
@@ -185,15 +192,19 @@ class SyncService {
         Input.require(orphans == 0);
     }
 
-    /** An account over its limits, because its plan became smaller, can still change what it has. */
-    private static void requireRoom(Settings.Plan plan, Accounts.Usage before, Accounts.Usage after) {
+    /**
+     * An account over its limits, because its plan became smaller, can still change what it has. Removing
+     * is allowed for longer, because a full account has to be able to make room and its links also count.
+     */
+    private static void requireRoom(
+            Settings.Plan plan, Accounts.Usage before, Accounts.Usage after, boolean isRemoval) {
         if (after.projects() > plan.projects() && after.projects() > before.projects()) {
             throw ApiException.limit("projects", plan.projects());
         }
         if (after.records() > plan.records() && after.records() > before.records()) {
             throw ApiException.limit("records", plan.records());
         }
-        if (after.bytes() > plan.bytes() && after.bytes() > before.bytes()) {
+        if (after.bytes() > (isRemoval ? 2 : 1) * plan.bytes() && after.bytes() > before.bytes()) {
             throw ApiException.limit("bytes", plan.bytes());
         }
     }
@@ -230,6 +241,7 @@ class SyncService {
             for (Record record : changed) {
                 size += record.payload().length();
             }
+            size += links.getLast().link().length();
             records.addAll(changed);
         }
         return new Page(links, records, chain.seq(), Secrets.encode(chain.head()), seq < chain.seq());

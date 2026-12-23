@@ -61,7 +61,6 @@ class SignedRequests implements HandlerInterceptor, HandlerMethodArgumentResolve
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
-        limiter.check(RateLimiter.Kind.ANY, request.getRemoteAddr());
         if (!(handler instanceof HandlerMethod method)) {
             // Errors of these handlers do not reach the one that hides the details.
             response.setStatus(HttpStatus.NOT_FOUND.value());

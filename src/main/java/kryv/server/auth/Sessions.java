@@ -63,9 +63,9 @@ public class Sessions {
 
     /** Starts a session and ends the others of the device. */
     @Transactional
-    public Tokens start(UUID device) {
+    public Tokens start(UUID device, OffsetDateTime signedInAt) {
         endAll(device);
-        return insert(UUID.randomUUID(), UUID.randomUUID(), device, OffsetDateTime.now(clock));
+        return insert(UUID.randomUUID(), UUID.randomUUID(), device, signedInAt);
     }
 
     /**

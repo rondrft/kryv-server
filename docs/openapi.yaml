@@ -32,12 +32,13 @@ info:
     | 403 | `sign_in_again` | Needs a sign-in in the last ten minutes. |
     | 404 | `not_found` | It does not exist, or it belongs to somebody else. |
     | 404 | `provider` | The provider does not exist or is not configured. |
+    | 408 | `slow` | The body took more than a minute to arrive. |
     | 409 | `conflict` | Something changed before. `records` or `version` says what. |
     | 409 | `chain` | There are changes that the device has not seen. |
     | 409 | `device_key` | The key was already used and cannot be registered. |
     | 409 | `last_way_in` | It would leave the account without enough ways to sign in. |
     | 413 | `too_large` | The body is too large. |
-    | 429 | `slow_down` | Too many requests. `seconds` says how long to wait. |
+    | 429 | `slow_down` | Too many requests, or more than two synchronizations of an account at once. `seconds` says how long to wait. |
 security:
   - token: []
     time: []
@@ -382,6 +383,7 @@ paths:
       responses:
         "204": {description: "Done."}
         "400": {$ref: "#/components/responses/Error"}
+        "402": {$ref: "#/components/responses/Error"}
   /v1/keys:
     get:
       tags: [sync]

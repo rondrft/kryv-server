@@ -10,6 +10,11 @@ spring:
     url: ${KRYV_DB_URL:jdbc:postgresql://localhost:5432/kryv}
     username: ${KRYV_DB_USER:kryv}
     password: ${KRYV_DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${KRYV_DB_CONNECTIONS:20}
+      connection-timeout: 10000
+      # Nothing should wait this long, so it is better to fail than to keep the connection.
+      connection-init-sql: SET lock_timeout = '10s'
   web:
     resources:
       add-mappings: false

@@ -54,4 +54,13 @@ class RateLimiterTest {
         limiter.check(RateLimiter.Kind.RECOVERY, "a");
         assertThatThrownBy(() -> limiter.check(RateLimiter.Kind.RECOVERY, "a")).isInstanceOf(ApiException.class);
     }
+
+    @Test
+    void anIpv6NetworkCountsAsOne() {
+        assertThat(RateLimiter.network("2001:db8:1:2::1")).isEqualTo(RateLimiter.network("2001:db8:1:2:ffff::9"));
+        assertThat(RateLimiter.network("2001:db8:1:2::1")).isNotEqualTo(RateLimiter.network("2001:db8:1:3::1"));
+        assertThat(RateLimiter.network("::ffff:192.0.2.1")).isEqualTo("192.0.2.1");
+        assertThat(RateLimiter.network("192.0.2.1")).isEqualTo("192.0.2.1");
+        assertThat(RateLimiter.network("not:an:address")).isEqualTo("not:an:address");
+    }
 }

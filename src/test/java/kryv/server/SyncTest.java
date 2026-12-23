@@ -10,14 +10,20 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import kryv.server.security.Secrets;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 
 class SyncTest extends ServerTest {
     @Autowired
     private Cleanup cleanup;
+
+    @Autowired
+    private PlatformTransactionManager transactions;
 
     private static String contents() {
         return Secrets.encode(Secrets.random(300));
@@ -256,6 +262,97 @@ class SyncTest extends ServerTest {
         assertThat(device.pull(0).path("records").size()).isZero();
         JsonNode used = device.call("GET", "/v1/account").json().path("used");
         assertThat(used.path("projects").asInt()).isZero();
-        assertThat(used.path("bytes").asInt()).isZero();
+        // Only the links, which are never deleted.
+        assertThat(used.path("bytes").asInt()).isEqualTo(300);
+        assertThat(used.path("records").asInt()).isEqualTo(2);
+    }
+
+    /** The links are never deleted, so they cannot be free storage. */
+    @Test
+    void aLinkIsOnlyAsLargeAsItsRecordsNeed() {
+        String project = recordId();
+        TestDevice device = withProject(newUser(), project);
+        TestDevice.Answer refused = device.call("POST", "/v1/sync/push", Map.of(
+                "previous", Secrets.encode(device.head),
+                "link", Secrets.encode(Secrets.random(400)),
+                "code", Secrets.encode(Secrets.random(32)),
+                "records", List.of(change(project, project, 1))));
+        assertError(refused, 400, "invalid");
+    }
+
+    @Test
+    void theLinksCountAsStorage() {
+        String project = recordId();
+        TestDevice device = withProject(newUser(), project);
+        db.sql("UPDATE account SET link_bytes = 52428800 WHERE id = CAST(? AS uuid)").param(device.account).update();
+        assertError(device.push(List.of(change(project, project, 1))), 402, "limit");
+        // A full account can still remove what it has.
+        assertThat(device.push(List.of(change(project, project, 1, false, false, null))).status()).isEqualTo(200);
+        db.sql("UPDATE account SET link_bytes = 104857600 WHERE id = CAST(? AS uuid)").param(device.account).update();
+        assertError(device.push(List.of(change(project, project, 2, false, false, null))), 402, "limit");
+    }
+
+    @Test
+    void onlyAProjectCanBeAProject() {
+        String project = recordId();
+        String record = recordId();
+        TestDevice device = withProject(newUser(), project);
+        assertThat(device.push(List.of(change(record, project, 0))).status()).isEqualTo(200);
+        assertError(device.push(List.of(change(recordId(), record, 0))), 400, "invalid");
+    }
+
+    @Test
+    void whatIsLeftInADeletedProjectStillCounts() {
+        String project = recordId();
+        String record = recordId();
+        TestDevice device = withProject(newUser(), project);
+        assertThat(device.push(List.of(change(record, project, 0))).status()).isEqualTo(200);
+        assertThat(device.push(List.of(change(project, project, 1, true, false, contents()))).status()).isEqualTo(200);
+        JsonNode used = device.call("GET", "/v1/account").json().path("used");
+        assertThat(used.path("projects").asInt()).isEqualTo(1);
+        assertThat(device.push(List.of(change(record, project, 1, true, false, contents()))).status()).isEqualTo(200);
+        assertThat(device.call("GET", "/v1/account").json().path("used").path("projects").asInt()).isZero();
+    }
+
+    @Test
+    void aBodyIsNotReadWithoutASession() {
+        TestDevice stranger = new TestDevice(URL, ServerTest::now);
+        assertError(stranger.postJson("/v1/sync/push", Map.of("previous", "A".repeat(4 * 1024 * 1024))), 401, "session");
+        assertError(stranger.postJson("/v1/sync/push", Map.of()), 401, "session");
+    }
+
+    /** A request that was waiting for the account when its device was revoked. */
+    @Test
+    void aRevokedDeviceDoesNotFinishWhatItStarted() throws Exception {
+        String user = newUser();
+        String project = recordId();
+        TestDevice stolen = withProject(user, project);
+        TestDevice other = device(user);
+        long[] waiting = {0};
+        try (var threads = Executors.newFixedThreadPool(1)) {
+            var push = new TransactionTemplate(transactions).execute(status -> {
+                db.sql("SELECT id FROM account WHERE id = CAST(? AS uuid) FOR UPDATE").param(stolen.account)
+                        .query((row, number) -> true).single();
+                var sent = threads.submit(() -> stolen.push(List.of(change(project, project, 1))));
+                for (int i = 0; i < 100 && waiting[0] == 0; i++) {
+                    sleep();
+                    waiting[0] = db.sql("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'")
+                            .query(Long.class).single();
+                }
+                db.sql("UPDATE device SET revoked_at = now() WHERE id = CAST(? AS uuid)").param(stolen.id).update();
+                return sent;
+            });
+            assertThat(waiting[0]).isPositive();
+            assertError(push.get(20, TimeUnit.SECONDS), 401, "revoked");
+        }
+        assertThat(other.pull(0).path("seq").asInt()).isEqualTo(1);
+    }
+
+    private static void sleep() {
+        try {
+            Thread.sleep(20);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 }

@@ -3,9 +3,12 @@ package kryv.server;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
 import kryv.server.security.Secrets;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
@@ -211,5 +214,43 @@ class PasskeyTest extends ServerTest {
         // New codes replace the old ones.
         assertThat(owner.call("POST", "/v1/recovery-codes").status()).isEqualTo(200);
         assertThat(again.submit("/v1/auth/recovery", Map.of("code", codes.get(2))).status()).isEqualTo(400);
+    }
+
+    @Test
+    void ticketsAskedInAdvanceDoNotPassTheLimit() {
+        TestDevice device = device(newUser());
+        List<String> tickets = new ArrayList<>();
+        for (int i = 0; i < 21; i++) {
+            tickets.add(ticket(device));
+        }
+        for (int i = 0; i < 21; i++) {
+            String challenge = options(device, tickets.get(i)).path("challenge").asString();
+            TestDevice.Answer answer = finish(device, tickets.get(i), new SoftwareAuthenticator(URL).create(challenge));
+            assertThat(answer.status()).isEqualTo(i < 20 ? 204 : 402);
+        }
+    }
+
+    /** Each of them used to need two connections, so together they stopped the server. */
+    @Test
+    void manyCopiedPasskeysDoNotStopTheServer() throws Exception {
+        TestDevice owner = device(newUser());
+        SoftwareAuthenticator key = add(owner);
+        key.count = 10;
+        TestDevice device = fresh();
+        assertThat(use(device, key.get(challenge(device))).status()).isEqualTo(200);
+        key.count = 3;
+        TestDevice thief = fresh();
+        String copied = key.get(challenge(thief));
+        List<Callable<Integer>> uses = new ArrayList<>();
+        for (int i = 0; i < 40; i++) {
+            uses.add(() -> use(thief, copied).status());
+        }
+        long start = System.nanoTime();
+        try (var threads = Executors.newFixedThreadPool(40)) {
+            for (var result : threads.invokeAll(uses)) {
+                assertThat(result.get()).isEqualTo(400);
+            }
+        }
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(8));
     }
 }

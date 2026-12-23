@@ -1,6 +1,11 @@
 package kryv.server.web;
 
+import java.net.Inet6Address;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.time.Clock;
+import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import kryv.server.Settings;
@@ -55,12 +60,31 @@ public class RateLimiter {
         this.factor = settings.rateLimitFactor();
     }
 
+    /**
+     * Whoever has one IPv6 address has at least 2^64, so they count as one. Devices have an id, which
+     * has no colon.
+     */
+    static String network(String who) {
+        if (who.indexOf(':') < 0) {
+            return who;
+        }
+        try {
+            // With a colon it can only be an address, so this never asks for a name.
+            InetAddress address = InetAddress.getByName(who);
+            return address instanceof Inet6Address
+                    ? HexFormat.of().formatHex(Arrays.copyOf(address.getAddress(), 8)) + "/64"
+                    : address.getHostAddress();
+        } catch (UnknownHostException e) {
+            return who;
+        }
+    }
+
     /** Counts one request, or refuses it. */
     public void check(Kind kind, String who) {
         double most = (double) kind.perMinute * factor;
         long now = clock.millis();
         synchronized (buckets) {
-            Key key = new Key(kind, who);
+            Key key = new Key(kind, network(who));
             Bucket last = buckets.getOrDefault(key, new Bucket(most, now));
             double tokens = Math.min(most, last.tokens() + Math.max(0, now - last.at()) * most / 60_000);
             boolean isAllowed = tokens >= 1;

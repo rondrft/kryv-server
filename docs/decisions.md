@@ -33,10 +33,15 @@ and the order total, and only the devices of one person wait for each other.
 **Limits only here.** Free has 5 projects, 2 devices and 30 days of previous values. Pro has 100
 projects, 20 devices and 365 days. An account over its limits, because its plan became smaller, keeps
 everything and can change it, but cannot add more. There are also limits of bytes and records, only to
-stop abuse. There are no payments: the plan is a column.
+stop abuse. The bytes include the links of the chain, which are never deleted, and the size of a link
+depends on its records. There are no payments: the plan is a column.
 
 **A lost computer does not block the account.** With no room for another device, signing in shows the
 devices and lets choose the one to replace. Otherwise, whoever lost both computers could never come back.
+There are five minutes to choose, however many times it asks.
+
+**A sign-in is as old as its proof.** What needs a recent sign-in counts from the moment in which GitHub or
+the passkey answered, not from the end.
 
 **Contents are removed when the user stops synchronizing.** The rows stay without contents, because the
 chain names them. Deleting the account deletes the rows too.

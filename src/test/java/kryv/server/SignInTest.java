@@ -3,6 +3,7 @@ package kryv.server;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import kryv.server.security.Secrets;
 import org.junit.jupiter.api.Test;
@@ -175,5 +176,46 @@ class SignInTest extends ServerTest {
     @Test
     void anUnknownProviderIsRefused() {
         assertError(fresh().start("other"), 404, "provider");
+    }
+
+    /** Asking again and again must not keep the code alive, nor make the sign-in look recent. */
+    @Test
+    void theTimeToChooseADeviceDoesNotGrow() {
+        String user = newUser();
+        TestDevice first = device(user);
+        device(user);
+        TestDevice third = fresh();
+        String code = third.approve(third.reachConfirmation(user));
+        assertError(third.exchange(code, null), 402, "limit");
+        pass(Duration.ofMinutes(4));
+        assertError(third.exchange(code, null), 402, "limit");
+        pass(Duration.ofMinutes(2));
+        assertError(third.exchange(code, first.id), 400, "code");
+    }
+
+    @Test
+    void theSignInIsAsOldAsItsProof() {
+        TestDevice device = fresh();
+        TestDevice.Answer page = device.reachConfirmation(newUser());
+        pass(Duration.ofMinutes(9));
+        String code = device.approve(page);
+        device.accept(device.exchange(code, null));
+        assertThat(device.call("POST", "/v1/recovery-codes").status()).isEqualTo(200);
+        pass(Duration.ofMinutes(2));
+        assertError(device.call("POST", "/v1/recovery-codes"), 403, "sign_in_again");
+    }
+
+    @Test
+    void closingADoorEndsTheSignInsThatAreHalfway() {
+        String user = newUser();
+        TestDevice owner = device(user);
+        TestDevice lost = device(user);
+        for (List<String> change : List.of(
+                List.of("DELETE", "/v1/devices/" + lost.id), List.of("POST", "/v1/recovery-codes"))) {
+            TestDevice thief = fresh();
+            String code = thief.approve(thief.reachConfirmation(user));
+            assertThat(owner.call(change.get(0), change.get(1)).status()).isLessThan(300);
+            assertError(thief.exchange(code, null), 400, "code");
+        }
     }
 }

@@ -8,6 +8,8 @@ import java.util.UUID;
 import kryv.server.Settings;
 import kryv.server.security.SecurityLog;
 import kryv.server.security.SecurityLog.Event;
+import kryv.server.web.ApiException;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -68,6 +70,42 @@ public class Accounts {
                 .single());
     }
 
+    /**
+     * Locks the account of a device that is still in it. A request can wait here while another device
+     * revokes the one that sent it.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Settings.Plan lock(UUID account, UUID device) {
+        String plan = db.sql("SELECT plan FROM account WHERE id = ? FOR UPDATE")
+                .param(account)
+                .query(String.class)
+                .optional()
+                .orElseThrow(ApiException::session);
+        boolean isActive = db.sql("SELECT count(*) FROM device WHERE id = ? AND account_id = ? AND revoked_at IS NULL")
+                        .params(device, account)
+                        .query(Long.class)
+                        .single()
+                == 1;
+        if (!isActive) {
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "revoked");
+        }
+        return plan(plan);
+    }
+
+    /**
+     * Ends the sign-ins of an account that are halfway. Whoever removes a device or a way to sign in is
+     * closing a door, and one of these would leave it open.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void endSignIns(UUID account) {
+        db.sql("""
+                DELETE FROM login l WHERE l.account_id = ? OR EXISTS (
+                    SELECT 1 FROM identity i
+                    WHERE i.account_id = ? AND i.provider = l.provider AND i.subject = l.subject)""")
+                .params(account, account)
+                .update();
+    }
+
     public String planName(UUID account) {
         return db.sql("SELECT plan FROM account WHERE id = ?")
                 .param(account)
@@ -95,13 +133,17 @@ public class Accounts {
                 .list();
     }
 
+    /**
+     * What an account keeps. Something inside a project counts as the project, so deleting only the
+     * project makes no room. Links and empty rows are never deleted, so they count too.
+     */
     public Usage usage(UUID account) {
         return db.sql("""
-                SELECT (SELECT count(*) FROM record
-                        WHERE account_id = a.id AND id = project_id AND NOT is_deleted AND payload IS NOT NULL) AS projects,
+                SELECT (SELECT count(DISTINCT project_id) FROM record
+                        WHERE account_id = a.id AND NOT is_deleted AND NOT is_history AND payload IS NOT NULL) AS projects,
                        (SELECT count(*) FROM device WHERE account_id = a.id AND revoked_at IS NULL) AS devices,
-                       (SELECT count(*) FROM record WHERE account_id = a.id AND payload IS NOT NULL) AS records,
-                       (SELECT coalesce(sum(octet_length(payload)), 0) FROM record WHERE account_id = a.id) AS bytes
+                       (SELECT count(*) FROM record WHERE account_id = a.id) AS records,
+                       (SELECT coalesce(sum(octet_length(payload)), 0) FROM record WHERE account_id = a.id) + a.link_bytes AS bytes
                 FROM account a WHERE a.id = ?""")
                 .param(account)
                 .query((row, number) -> new Usage(

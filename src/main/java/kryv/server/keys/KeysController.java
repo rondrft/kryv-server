@@ -53,7 +53,7 @@ class KeysController {
     @PutMapping("/v1/keys")
     public Map<String, Long> put(Caller caller, @RequestBody NewKeys keys) {
         byte[] contents = Input.bytes(keys.contents(), 1, LARGEST);
-        accounts.lock(caller.account());
+        accounts.lock(caller.account(), caller.device());
         long current = db.sql("SELECT version FROM wrapped_keys WHERE account_id = ?")
                 .param(caller.account())
                 .query(Long.class)

@@ -8,23 +8,43 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Optional;
+import java.util.UUID;
+import kryv.server.auth.Sessions;
+import kryv.server.security.Secrets;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * Adds the security headers and reads the whole body before anything else looks at it, because the
- * signature covers it and because of its size limit.
+ * signature covers it and because of its size limit. A large one is read only for somebody who has a
+ * session, because reading it takes memory.
  */
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE)
+// After the filter that reads the headers of a proxy, if there is one.
+@Order(Ordered.HIGHEST_PRECEDENCE + 10)
 class RequestFilter extends OncePerRequestFilter {
     private static final int SMALL = 16 * 1024;
     private static final int PUSH = 3 * 1024 * 1024;
-    private static final byte[] TOO_LARGE = "{\"error\":\"too_large\"}".getBytes(StandardCharsets.UTF_8);
+    /** In total. The server only limits the wait for each part. */
+    private static final Duration READING = Duration.ofSeconds(60);
+
+    private final RateLimiter limiter;
+    private final Sessions sessions;
+    private final Turns turns;
+
+    RequestFilter(RateLimiter limiter, Sessions sessions, Turns turns) {
+        this.limiter = limiter;
+        this.sessions = sessions;
+        this.turns = turns;
+    }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
@@ -39,22 +59,80 @@ class RequestFilter extends OncePerRequestFilter {
         response.setHeader("X-Content-Type-Options", "nosniff");
         response.setHeader("X-Frame-Options", "DENY");
 
+        try {
+            limiter.check(RateLimiter.Kind.ANY, request.getRemoteAddr());
+            String path = request.getRequestURI();
+            if (path.startsWith("/v1/sync/")) {
+                Turns.Turn turn = turns.take(account(request));
+                try {
+                    read(request, response, chain, "/v1/sync/push".equals(path) ? PUSH : SMALL);
+                } finally {
+                    turn.close();
+                }
+            } else {
+                read(request, response, chain, SMALL);
+            }
+        } catch (ApiException e) {
+            refuse(response, e);
+        }
+    }
+
+    /** Whose the token seems to be. The signature is checked later, because it covers the body. */
+    private UUID account(HttpServletRequest request) {
+        String header = Optional.ofNullable(request.getHeader("Authorization")).orElse("");
+        return Optional.of(header)
+                .filter(it -> it.startsWith("Bearer "))
+                .map(it -> it.substring("Bearer ".length()))
+                .filter(it -> Secrets.decode(it).isPresent())
+                .flatMap(sessions::findByAccess)
+                .orElseThrow(ApiException::session)
+                .account();
+    }
+
+    private static void read(HttpServletRequest request, HttpServletResponse response, FilterChain chain, int limit)
+            throws ServletException, IOException {
         // Tomcat reads forms itself, with its own limit, and nobody signs them.
         String type = request.getContentType();
         if (type != null && type.startsWith("application/x-www-form-urlencoded")) {
             chain.doFilter(request, response);
             return;
         }
-        int limit = "/v1/sync/push".equals(request.getRequestURI()) ? PUSH : SMALL;
-        byte[] body = request.getInputStream().readNBytes(limit + 1);
-        if (body.length > limit) {
-            response.setStatus(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE);
-            response.setContentType("application/json");
-            response.setHeader("Connection", "close");
-            response.getOutputStream().write(TOO_LARGE);
-            return;
+        if (request.getContentLengthLong() > limit) {
+            throw tooLarge();
         }
-        chain.doFilter(new ReadRequest(request, body), response);
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        long end = System.nanoTime() + READING.toNanos();
+        ServletInputStream input = request.getInputStream();
+        for (int count = input.read(buffer); count >= 0; count = input.read(buffer)) {
+            body.write(buffer, 0, count);
+            if (body.size() > limit) {
+                throw tooLarge();
+            }
+            if (System.nanoTime() - end > 0) {
+                throw new ApiException(HttpStatus.REQUEST_TIMEOUT, "slow");
+            }
+        }
+        chain.doFilter(new ReadRequest(request, body.toByteArray()), response);
+    }
+
+    private static ApiException tooLarge() {
+        return new ApiException(HttpStatus.CONTENT_TOO_LARGE, "too_large");
+    }
+
+    private static void refuse(HttpServletResponse response, ApiException error) throws IOException {
+        response.setStatus(error.status().value());
+        response.setContentType("application/json");
+        // The rest of the body was not read.
+        response.setHeader("Connection", "close");
+        Object seconds = error.details().get("seconds");
+        if (seconds != null) {
+            response.setHeader("Retry-After", seconds.toString());
+        }
+        // Only numbers and fixed codes get here.
+        String more = seconds == null ? "" : ",\"seconds\":" + seconds;
+        String text = "{\"error\":\"" + error.code() + "\"" + more + "}";
+        response.getOutputStream().write(text.getBytes(StandardCharsets.UTF_8));
     }
 
     /** A request whose body was already read. */

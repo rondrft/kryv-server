@@ -38,10 +38,20 @@ public class Logins {
     public record Start(String provider, byte[] challenge, int port, String state, String deviceName) {}
 
     /** What to do next, and the cookie that ties the rest to this browser. */
-    public record Started(String cookie, Optional<URI> provider) {}
+    public record Started(String cookie, Optional<URI> provider) {
+        @Override
+        public String toString() {
+            return "Started[hidden]";
+        }
+    }
 
     /** What the user has to confirm. */
-    public record Question(String loginName, String deviceName, String formToken) {}
+    public record Question(String loginName, String deviceName, String formToken) {
+        @Override
+        public String toString() {
+            return "Question[hidden]";
+        }
+    }
 
     /** The result of an exchange. */
     public record SignedIn(UUID account, UUID device, Tokens tokens) {}
@@ -58,7 +68,14 @@ public class Logins {
             String deviceName,
             UUID account,
             long subject,
-            String loginName) {}
+            String loginName,
+            OffsetDateTime identifiedAt,
+            OffsetDateTime choiceUntil) {
+        @Override
+        public String toString() {
+            return "Row[" + id + "]";
+        }
+    }
 
     private final JdbcClient db;
     private final Clock clock;
@@ -150,9 +167,10 @@ public class Logins {
             return false;
         }
         db.sql("""
-                UPDATE login SET stage = 'identified', subject = ?, login_name = ?, provider_verifier = NULL
+                UPDATE login SET stage = 'identified', subject = ?, login_name = ?, provider_verifier = NULL,
+                                 identified_at = ?
                 WHERE id = ? AND stage = 'returned'""")
-                .params(identity.get().subject(), identity.get().login(), row.get().id())
+                .params(identity.get().subject(), identity.get().login(), OffsetDateTime.now(clock), row.get().id())
                 .update();
         return true;
     }
@@ -167,9 +185,16 @@ public class Logins {
     /** The user proved to own an account with something other than a provider. */
     public boolean finishLocal(String cookie, String provider, UUID account, String loginName) {
         return db.sql("""
-                UPDATE login SET stage = 'identified', account_id = ?, login_name = ?, provider_verifier = NULL
+                UPDATE login SET stage = 'identified', account_id = ?, login_name = ?, provider_verifier = NULL,
+                                 identified_at = ?
                 WHERE cookie_hash = ? AND provider = ? AND stage = 'started' AND expires_at > ?""")
-                        .params(account, loginName, Secrets.sha256(cookie), provider, OffsetDateTime.now(clock))
+                        .params(
+                                account,
+                                loginName,
+                                OffsetDateTime.now(clock),
+                                Secrets.sha256(cookie),
+                                provider,
+                                OffsetDateTime.now(clock))
                         .update()
                 == 1;
     }
@@ -206,7 +231,7 @@ public class Logins {
     /**
      * Exchanges the code for a session of the device that signs it. If the plan has no room for another
      * device, the code stays valid so that the client can name the one to replace: otherwise nobody
-     * could sign in after losing a computer.
+     * could sign in after losing a computer. Asking again does not give more time.
      */
     @Transactional(noRollbackFor = ApiException.class)
     public SignedIn exchange(
@@ -231,8 +256,11 @@ public class Logins {
         Devices.Registration registration = devices.register(account, publicKey, row.deviceName(), replace);
         switch (registration) {
             case Devices.Registration.Full full -> {
-                db.sql("UPDATE login SET expires_at = ? WHERE id = ?")
-                        .params(OffsetDateTime.now(clock).plus(CHOICE), row.id())
+                OffsetDateTime until = row.choiceUntil() != null
+                        ? row.choiceUntil()
+                        : OffsetDateTime.now(clock).plus(CHOICE);
+                db.sql("UPDATE login SET account_id = ?, expires_at = ?, choice_until = ? WHERE id = ?")
+                        .params(account, until, until, row.id())
                         .update();
                 log.record(Event.DEVICE_LIMIT, account, null);
                 throw new ApiException(
@@ -246,7 +274,7 @@ public class Logins {
             }
             case Devices.Registration.Done done -> {
                 delete(row);
-                Tokens tokens = sessions.start(done.device());
+                Tokens tokens = sessions.start(done.device(), row.identifiedAt());
                 log.record(Event.SIGNED_IN, account, done.device());
                 return new SignedIn(account, done.device(), tokens);
             }
@@ -285,6 +313,8 @@ public class Logins {
                 row.getString("device_name"),
                 row.getObject("account_id", UUID.class),
                 row.getLong("subject"),
-                row.getString("login_name"));
+                row.getString("login_name"),
+                row.getObject("identified_at", OffsetDateTime.class),
+                row.getObject("choice_until", OffsetDateTime.class));
     }
 }

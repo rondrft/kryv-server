@@ -101,11 +101,15 @@ public class Passkeys {
                 .list();
     }
 
-    /** Lets a browser, where the user has no session, add one passkey. */
-    public String ticket(UUID account, UUID device, String name) {
+    private void requireRoom(UUID account) {
         if (list(account).size() >= MOST) {
             throw ApiException.limit("passkeys", MOST);
         }
+    }
+
+    /** Lets a browser, where the user has no session, add one passkey. */
+    public String ticket(UUID account, UUID device, String name) {
+        requireRoom(account);
         String ticket = Secrets.token();
         db.sql("""
                 INSERT INTO passkey_ticket (ticket_hash, account_id, device_id, challenge, name, expires_at)
@@ -150,6 +154,8 @@ public class Passkeys {
         db.sql("DELETE FROM passkey_ticket WHERE ticket_hash = ?")
                 .param(Secrets.sha256(ticket))
                 .update();
+        accounts.lock(found.account(), found.device());
+        requireRoom(found.account());
         RegistrationData data;
         try {
             data = webAuthn.verifyRegistrationResponseJSON(
@@ -247,7 +253,8 @@ public class Passkeys {
         try {
             webAuthn.verify(data, new AuthenticationParameters(server(challenge), credential, null, true, true));
         } catch (MaliciousCounterValueException e) {
-            log.recordRefusal(Event.PASSKEY_CLONED, passkey.account(), null);
+            // Not on its own connection: this one is taken, and many at once would wait for each other.
+            log.record(Event.PASSKEY_CLONED, passkey.account(), null);
             return Optional.empty();
         } catch (VerificationException | NullPointerException e) {
             return Optional.empty();
@@ -261,7 +268,8 @@ public class Passkeys {
 
     @Transactional
     public void remove(UUID account, UUID device, UUID passkey) {
-        accounts.lock(account);
+        accounts.lock(account, device);
+        accounts.endSignIns(account);
         int removed = db.sql("DELETE FROM passkey WHERE id = ? AND account_id = ?")
                 .params(passkey, account)
                 .update();

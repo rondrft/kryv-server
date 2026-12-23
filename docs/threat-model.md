@@ -20,10 +20,12 @@ the proxy in front of it stores is up to whoever runs it.
 ## Who could attack
 
 **Somebody without an account.** Everything needs a session, except the pages to sign in, and a test
-fails if a new method forgets it. Every request is limited in size and rate before anything else.
+fails if a new method forgets it. Every request is limited in size and rate before anything else, and a
+large body is read only for somebody with a session. An IPv6 network of 64 bits counts as one address.
 
 **Another user.** Every query has the account of the session. What belongs to somebody else answers the
-same as what does not exist.
+same as what does not exist. An account synchronizes two things at once at most, and waits without using
+a connection of the database, so it cannot take the place of the others.
 
 **Somebody with a stolen token.** It is useless without the key of its device: every request is signed.
 A captured request works once, and it was already used. TLS protects them in the first place.
@@ -33,7 +35,9 @@ random values. The wrapped keys can be attacked by guessing the password. With t
 the default, that is hopeless. Without it, it depends on the password, with Argon2id for each guess.
 
 **Somebody who takes over the GitHub account.** They can sign in, see the metadata, download ciphertext,
-revoke devices and delete the account. They cannot read anything. The owner sees the new device.
+revoke devices and delete the account. They cannot read anything. The owner sees the new device. If they
+approved a sign-in and did not finish it, it ends in minutes, and at once when the owner removes a device
+or changes a way to sign in.
 
 **Somebody who deceives the user into signing in.** The code always goes back to the computer of the
 browser, so the attacker does not receive it, and it needs a verifier that only the client that started
@@ -67,7 +71,11 @@ noticing. It can still:
 - Errors have a code and nothing else. Unexpected ones log the class and the place, not the message.
 - The log of security events has a kind, a time and ids. It lasts 90 days, or until the account is deleted.
 - No other site can call it: there is no CORS, and requests with a session need headers that a page of
-  another site cannot send. The pages have a strict content policy, and their forms have a token.
+  another site cannot send. The pages have a strict content policy, and the confirmation has a token. The
+  form of the recovery code does not: its cookie is not sent from another site, but it would be from
+  another subdomain, so **do not put anything untrusted in the same domain**.
+- Asking to sign in again protects from an unlocked computer only in part: if the browser has a session of
+  GitHub, it can answer without asking anything. A passkey always asks.
 - Recovery codes, the only thing that somebody could type by guessing, have 100 bits and their own limit.
 - The address to add a passkey has its ticket after the `#`, which does not reach the logs.
 - Passkeys need the verification of the user, because they are enough to sign in. A counter that goes

@@ -71,7 +71,7 @@ public class Devices {
             if (old.isEmpty()) {
                 return new Registration.Full(most, devices);
             }
-            revoke(account, old.get().id());
+            end(account, old.get().id());
             if (!isEnough) {
                 return new Registration.Full(most, list(account));
             }
@@ -107,9 +107,15 @@ public class Devices {
         }
     }
 
-    /** Takes effect at once, because every request looks at it. */
+    /** Takes effect at once, because every request looks at it, also after waiting for its turn. */
     @Transactional
     public void revoke(UUID account, UUID device) {
+        accounts.lock(account);
+        end(account, device);
+        accounts.endSignIns(account);
+    }
+
+    private void end(UUID account, UUID device) {
         int changed = db.sql("UPDATE device SET revoked_at = ? WHERE id = ? AND account_id = ? AND revoked_at IS NULL")
                 .params(OffsetDateTime.now(clock), device, account)
                 .update();
