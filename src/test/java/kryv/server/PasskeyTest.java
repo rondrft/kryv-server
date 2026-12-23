@@ -187,6 +187,9 @@ class PasskeyTest extends ServerTest {
         add(device);
         assertThat(device.call("DELETE", "/v1/passkeys/" + only).status()).isEqualTo(204);
         assertError(device.call("DELETE", "/v1/passkeys/" + UUID.randomUUID()), 404, "not_found");
+        String foreign = device.call("GET", "/v1/passkeys").json().path("passkeys").get(0).path("id").asString();
+        assertError(device(newUser()).call("DELETE", "/v1/passkeys/" + foreign), 404, "not_found");
+        assertThat(device.call("GET", "/v1/passkeys").json().path("passkeys")).hasSize(2);
     }
 
     @Test

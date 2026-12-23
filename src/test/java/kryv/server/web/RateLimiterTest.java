@@ -80,4 +80,18 @@ class RateLimiterTest {
         assertThat(allowed).isEqualTo(50);
         limiter.check(RateLimiter.Kind.RECOVERY, "2001:db8:2::1");
     }
+
+    /** In a data center, the other networks of a range belong to other people. */
+    @Test
+    void whoIsOverTheLimitDoesNotUseUpTheRangeOfItsNeighbours() {
+        RateLimiter limiter = limiter();
+        for (int i = 0; i < 1000; i++) {
+            try {
+                limiter.check(RateLimiter.Kind.RECOVERY, "2001:db8:1:1::1");
+            } catch (ApiException e) {
+                // Over the limit.
+            }
+        }
+        limiter.check(RateLimiter.Kind.RECOVERY, "2001:db8:1:2::1");
+    }
 }

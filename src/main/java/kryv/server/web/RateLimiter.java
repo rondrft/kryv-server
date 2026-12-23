@@ -88,26 +88,42 @@ public class RateLimiter {
     /** Counts one request, or refuses it. */
     public void check(Kind kind, String who) {
         String network = network(who);
-        if (network.endsWith("/64")) {
-            count(kind, network.substring(0, 12) + "/48", RANGE);
+        synchronized (buckets) {
+            if (network.endsWith("/64")) {
+                // Many hosts share a range, so one that is already over its own limit does not use up the
+                // one of the others. Only looking keeps a range from filling the memory.
+                Bucket own = refilled(kind, network, 1);
+                if (own.tokens() < 1) {
+                    throw slowDown(own, limit(kind, 1));
+                }
+                count(kind, network.substring(0, 12) + "/48", RANGE);
+            }
+            count(kind, network, 1);
         }
-        count(kind, network, 1);
     }
 
     private void count(Kind kind, String who, int times) {
-        double most = (double) kind.perMinute * factor * times;
-        long now = clock.millis();
-        synchronized (buckets) {
-            Key key = new Key(kind, who);
-            Bucket last = buckets.getOrDefault(key, new Bucket(most, now));
-            double tokens = Math.min(most, last.tokens() + Math.max(0, now - last.at()) * most / 60_000);
-            boolean isAllowed = tokens >= 1;
-            buckets.put(key, new Bucket(isAllowed ? tokens - 1 : tokens, now));
-            if (!isAllowed) {
-                long seconds = (long) Math.ceil((1 - tokens) * 60 / most);
-                throw new ApiException(
-                        HttpStatus.TOO_MANY_REQUESTS, "slow_down", Map.of("seconds", Math.max(1, seconds)));
-            }
+        Bucket now = refilled(kind, who, times);
+        boolean isAllowed = now.tokens() >= 1;
+        buckets.put(new Key(kind, who), isAllowed ? new Bucket(now.tokens() - 1, now.at()) : now);
+        if (!isAllowed) {
+            throw slowDown(now, limit(kind, times));
         }
+    }
+
+    private double limit(Kind kind, int times) {
+        return (double) kind.perMinute * factor * times;
+    }
+
+    private Bucket refilled(Kind kind, String who, int times) {
+        double most = limit(kind, times);
+        long now = clock.millis();
+        Bucket last = buckets.getOrDefault(new Key(kind, who), new Bucket(most, now));
+        return new Bucket(Math.min(most, last.tokens() + Math.max(0, now - last.at()) * most / 60_000), now);
+    }
+
+    private static ApiException slowDown(Bucket bucket, double most) {
+        long seconds = (long) Math.ceil((1 - bucket.tokens()) * 60 / most);
+        return new ApiException(HttpStatus.TOO_MANY_REQUESTS, "slow_down", Map.of("seconds", Math.max(1, seconds)));
     }
 }
