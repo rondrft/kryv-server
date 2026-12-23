@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<FindBugsFilter xmlns="https://github.com/spotbugs/filter/3.0.0">
+  <!-- These only point at code to review by hand: every method that answers requests, and every
+       header that it reads. ContractTest checks that they need a session. -->
+  <Match><Bug pattern="SPRING_ENDPOINT,SERVLET_HEADER,SERVLET_CONTENT_TYPE,SERVLET_QUERY_STRING"/></Match>
+  <!-- Records with byte arrays that never leave the package or the request that made them. -->
+  <Match>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+    <Or>
+      <Class name="~kryv\.server\.account\..*"/>
+      <Class name="~kryv\.server\.auth\..*"/>
+      <Class name="~kryv\.server\.sync\..*"/>
+      <Class name="~kryv\.server\.web\..*"/>
+    </Or>
+  </Match>
+  <!-- The pages are HTML, not text for a console. -->
+  <Match>
+    <Bug pattern="VA_FORMAT_STRING_USES_NEWLINE"/>
+    <Class name="kryv.server.auth.BrowserController"/>
+  </Match>
+  <!-- webauthn4j does not check that the parts of an answer are there. -->
+  <Match>
+    <Bug pattern="DCN_NULLPOINTER_EXCEPTION"/>
+    <Class name="kryv.server.passkey.Passkeys"/>
+  </Match>
+  <!-- Only the name of a class and a place in this code, never what was sent. -->
+  <Match>
+    <Bug pattern="CRLF_INJECTION_LOGS"/>
+    <Class name="kryv.server.web.ErrorHandler"/>
+  </Match>
+  <!-- Nobody serializes the errors, and there is one limiter. -->
+  <Match><Bug pattern="SE_TRANSIENT_FIELD_NOT_RESTORED,SIC_INNER_SHOULD_BE_STATIC_ANON"/></Match>
+</FindBugsFilter>
