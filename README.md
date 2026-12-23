@@ -9,7 +9,7 @@ says exactly what it can see and what it can still do.
 
 ## Run it on your computer
 
-It needs Java 21 or later. To try it without GitHub nor a database:
+It needs Java 21 or later, and `unzip` for `mvnw` in a Unix shell: the checksum is the one of the zip. To try it without GitHub nor a database:
 
 ```
 ./mvnw test-compile exec:java
