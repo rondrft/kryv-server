@@ -63,4 +63,21 @@ class RateLimiterTest {
         assertThat(RateLimiter.network("192.0.2.1")).isEqualTo("192.0.2.1");
         assertThat(RateLimiter.network("not:an:address")).isEqualTo("not:an:address");
     }
+
+    /** A provider gives a whole range of 48 bits to anybody, which is 65536 networks. */
+    @Test
+    void aRangeOfIpv6NetworksHasALimitToo() {
+        RateLimiter limiter = limiter();
+        int allowed = 0;
+        for (int i = 0; i < 1000; i++) {
+            try {
+                limiter.check(RateLimiter.Kind.RECOVERY, "2001:db8:1:" + Integer.toHexString(i) + "::1");
+                allowed++;
+            } catch (ApiException e) {
+                // Over the limit.
+            }
+        }
+        assertThat(allowed).isEqualTo(50);
+        limiter.check(RateLimiter.Kind.RECOVERY, "2001:db8:2::1");
+    }
 }

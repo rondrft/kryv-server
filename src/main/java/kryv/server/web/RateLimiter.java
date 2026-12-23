@@ -47,6 +47,8 @@ public class RateLimiter {
     private record Bucket(double tokens, long at) {}
 
     private static final int MOST = 100_000;
+    /** How many networks a range of 48 bits counts as. Anybody can have one. */
+    private static final int RANGE = 10;
 
     private final Clock clock;
     private final int factor;
@@ -85,10 +87,18 @@ public class RateLimiter {
 
     /** Counts one request, or refuses it. */
     public void check(Kind kind, String who) {
-        double most = (double) kind.perMinute * factor;
+        String network = network(who);
+        if (network.endsWith("/64")) {
+            count(kind, network.substring(0, 12) + "/48", RANGE);
+        }
+        count(kind, network, 1);
+    }
+
+    private void count(Kind kind, String who, int times) {
+        double most = (double) kind.perMinute * factor * times;
         long now = clock.millis();
         synchronized (buckets) {
-            Key key = new Key(kind, network(who));
+            Key key = new Key(kind, who);
             Bucket last = buckets.getOrDefault(key, new Bucket(most, now));
             double tokens = Math.min(most, last.tokens() + Math.max(0, now - last.at()) * most / 60_000);
             boolean isAllowed = tokens >= 1;
