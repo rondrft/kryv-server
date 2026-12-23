@@ -153,7 +153,8 @@ public class Accounts {
 
     /** Deletes an account with everything that has its id, also in the log. */
     @Transactional
-    public void delete(UUID account) {
+    public void delete(UUID account, UUID device) {
+        lock(account, device);
         db.sql("DELETE FROM account WHERE id = ?").param(account).update();
         log.record(Event.ACCOUNT_DELETED, null, null);
     }

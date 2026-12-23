@@ -87,7 +87,7 @@ class TokenController {
     @DeleteMapping("/v1/auth/session")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void end(Caller caller) {
-        devices.revoke(caller.account(), caller.device());
+        devices.revoke(caller.account(), caller.device(), caller.device());
         log.record(Event.SIGNED_OUT, caller.account(), caller.device());
     }
 

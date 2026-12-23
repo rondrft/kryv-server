@@ -144,6 +144,27 @@ class HostileTest extends ServerTest {
         }
     }
 
+    @Test
+    void aRequestThatWaitsWhileItsDeviceIsRevokedDoesNothing() throws Exception {
+        String user = newUser();
+        TestDevice owner = device(user);
+        for (String target : List.of("/v1/account", "/v1/devices/" + owner.id)) {
+            TestDevice thief = device(user);
+            CompletableFuture<TestDevice.Answer> revoke;
+            CompletableFuture<TestDevice.Answer> attack;
+            try (Connection held = holdAccount(owner)) {
+                revoke = later(() -> owner.call("DELETE", "/v1/devices/" + thief.id));
+                awaitWaiting(1);
+                attack = later(() -> thief.call("DELETE", target));
+                awaitWaiting(2);
+                held.rollback();
+            }
+            assertThat(revoke.get().status()).isEqualTo(204);
+            assertError(attack.get(), 401, "revoked");
+            assertThat(owner.call("GET", "/v1/account").status()).isEqualTo(200);
+        }
+    }
+
     private static String ticket(TestDevice device) {
         String url = device.call("POST", "/v1/passkeys", Map.of("name", "Fake")).json().path("url").asString();
         return url.replaceAll(".*#", "");

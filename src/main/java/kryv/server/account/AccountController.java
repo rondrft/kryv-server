@@ -70,7 +70,7 @@ class AccountController {
     @DeleteMapping("/v1/account")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void delete(Caller caller) {
-        accounts.delete(caller.account());
+        accounts.delete(caller.account(), caller.device());
     }
 
     @GetMapping("/v1/devices")
@@ -89,7 +89,7 @@ class AccountController {
     @DeleteMapping("/v1/devices/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void revoke(Caller caller, @PathVariable UUID id) {
-        devices.revoke(caller.account(), id);
+        devices.revoke(caller.account(), caller.device(), id);
     }
 
     @RecentSignIn

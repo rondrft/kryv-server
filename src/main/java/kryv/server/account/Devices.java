@@ -109,8 +109,8 @@ public class Devices {
 
     /** Takes effect at once, because every request looks at it, also after waiting for its turn. */
     @Transactional
-    public void revoke(UUID account, UUID device) {
-        accounts.lock(account);
+    public void revoke(UUID account, UUID caller, UUID device) {
+        accounts.lock(account, caller);
         end(account, device);
         accounts.endSignIns(account);
     }
