@@ -36,12 +36,14 @@ public class Cleanup {
                 .params(now, now.minus(SESSIONS))
                 .update();
         db.sql("DELETE FROM security_event WHERE at < ?").param(now.minus(EVENTS)).update();
+        // What a push is changing waits for the next time, because each would wait for the other.
         // The rows stay, because the chain of changes of the clients still names them.
         for (Map.Entry<String, Settings.Plan> plan : settings.plans().entrySet()) {
             db.sql("""
-                    UPDATE record r SET payload = NULL FROM account a
-                    WHERE a.id = r.account_id AND a.plan = ? AND r.is_history AND r.payload IS NOT NULL
-                      AND r.updated_at < ?""")
+                    UPDATE record SET payload = NULL WHERE (account_id, id) IN (
+                        SELECT r.account_id, r.id FROM record r JOIN account a ON a.id = r.account_id
+                        WHERE a.plan = ? AND r.is_history AND r.payload IS NOT NULL AND r.updated_at < ?
+                        FOR UPDATE OF r SKIP LOCKED)""")
                     .params(plan.getKey(), now.minus(plan.getValue().history()))
                     .update();
         }

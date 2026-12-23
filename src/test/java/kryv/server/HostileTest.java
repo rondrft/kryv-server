@@ -263,6 +263,24 @@ class HostileTest extends ServerTest {
         assertThat(left).isZero();
     }
 
+    @Test
+    void theCleanupDoesNotWaitForAPush() throws Exception {
+        TestDevice device = device(newUser());
+        String project = recordId();
+        String old = recordId();
+        device.push(List.of(change(project, project, 0), change(old, project, 0, false, true, "A".repeat(400))));
+        pass(Duration.ofDays(31));
+        String payload = "SELECT count(*) FROM record WHERE payload IS NOT NULL AND is_history AND account_id = '"
+                + device.account + "'";
+        try (Connection held = hold("SELECT 1 FROM record WHERE account_id = '" + device.account + "' FOR UPDATE")) {
+            cleanup.run();
+            assertThat(db.sql(payload).query(Long.class).single()).isEqualTo(1);
+            held.rollback();
+        }
+        cleanup.run();
+        assertThat(db.sql(payload).query(Long.class).single()).isZero();
+    }
+
     private long events(TestDevice device) {
         return db.sql("SELECT count(*) FROM security_event WHERE account_id = CAST(? AS uuid)")
                 .param(device.account)
