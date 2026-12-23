@@ -18,6 +18,11 @@ spring:
   web:
     resources:
       add-mappings: false
+  mvc:
+    formcontent:
+      filter:
+        # It would read whole forms of PUT, PATCH and DELETE, which nothing here uses.
+        enabled: false
   servlet:
     multipart:
       enabled: false

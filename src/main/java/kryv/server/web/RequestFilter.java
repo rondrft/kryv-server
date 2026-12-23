@@ -91,14 +91,17 @@ class RequestFilter extends OncePerRequestFilter {
 
     private static void read(HttpServletRequest request, HttpServletResponse response, FilterChain chain, int limit)
             throws ServletException, IOException {
-        // Tomcat reads forms itself, with its own limit, and nobody signs them.
-        String type = request.getContentType();
-        if (type != null && type.startsWith("application/x-www-form-urlencoded")) {
-            chain.doFilter(request, response);
-            return;
-        }
         if (request.getContentLengthLong() > limit) {
             throw tooLarge();
+        }
+        // Tomcat reads these forms itself, with its own limit, and nobody signs them. It does not read
+        // the ones of other methods.
+        String type = request.getContentType();
+        if ("POST".equals(request.getMethod())
+                && type != null
+                && type.startsWith("application/x-www-form-urlencoded")) {
+            chain.doFilter(request, response);
+            return;
         }
         ByteArrayOutputStream body = new ByteArrayOutputStream();
         byte[] buffer = new byte[8192];
