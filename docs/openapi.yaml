@@ -1,0 +1,547 @@
+openapi: 3.1.0
+info:
+  title: Kryv server
+  version: "1"
+  license:
+    name: AGPL-3.0-only
+    identifier: AGPL-3.0-only
+  description: |
+    Accounts and synchronization for Kryv. The server keeps ciphertext and the metadata that it needs,
+    and cannot read anything else.
+
+    **Encoding.** JSON. Binary values are base64url without padding, and any other way to write the same
+    bytes is refused. Times are Unix milliseconds. Unknown properties are refused.
+
+    **Signed requests.** Every request has a token and an Ed25519 signature of the device. The signed
+    text has these lines, joined by a line feed and without one at the end: `kryv/v1/request`, the
+    origin of the server, the method, the path with its query, the SHA-256 of the body in hexadecimal,
+    the value of `Kryv-Time`, the value of `Kryv-Nonce`, and the SHA-256 of the token in hexadecimal.
+    A request is valid once, and up to five minutes away from the clock of the server.
+
+    **Errors.** The body is `{"error": code}`, with more properties in some cases. The codes are:
+
+    | Status | Code | Meaning |
+    |---|---|---|
+    | 400 | `invalid` | Something in the request is not as described here. |
+    | 400 | `code` | The sign-in code is wrong, expired, or already used. |
+    | 400 | `passkey` | The passkey or its ticket is not valid. |
+    | 401 | `session` | No valid session. Renew it or sign in again. |
+    | 401 | `revoked` | The device was revoked. |
+    | 401 | `clock` | The time is too far away. `now` has the one of the server. |
+    | 402 | `limit` | Over the plan. `limit` says which limit, and `most` how many. |
+    | 403 | `sign_in_again` | Needs a sign-in in the last ten minutes. |
+    | 404 | `not_found` | It does not exist, or it belongs to somebody else. |
+    | 404 | `provider` | The provider does not exist or is not configured. |
+    | 409 | `conflict` | Something changed before. `records` or `version` says what. |
+    | 409 | `chain` | There are changes that the device has not seen. |
+    | 409 | `device_key` | The key was already used and cannot be registered. |
+    | 409 | `last_way_in` | It would leave the account without enough ways to sign in. |
+    | 413 | `too_large` | The body is too large. |
+    | 429 | `slow_down` | Too many requests. `seconds` says how long to wait. |
+security:
+  - token: []
+    time: []
+    nonce: []
+    signature: []
+tags:
+  - name: sign-in
+    description: What the application does to get a session.
+  - name: browser
+    description: Pages and calls of the browser. Applications only open the first one.
+  - name: account
+  - name: sync
+paths:
+  /v1/auth/start:
+    get:
+      tags: [sign-in]
+      summary: Opens a sign-in in the browser of the user
+      security: []
+      parameters:
+        - {name: provider, in: query, required: true, schema: {enum: [github, passkey, recovery]}}
+        - {name: challenge, in: query, required: true, description: "SHA-256 of the text of the verifier.", schema: {$ref: "#/components/schemas/Bytes32"}}
+        - {name: port, in: query, required: true, description: "Where the application listens on 127.0.0.1.", schema: {type: integer, minimum: 1024, maximum: 65535}}
+        - {name: state, in: query, required: true, description: "Comes back unchanged.", schema: {type: string, pattern: "^[A-Za-z0-9_-]{16,128}$"}}
+        - {name: device, in: query, required: true, description: "Name of the computer.", schema: {$ref: "#/components/schemas/Name"}}
+      responses:
+        "200": {description: "A page for the passkey or the recovery code."}
+        "303": {description: "To the provider. The browser ends at `http://127.0.0.1:{port}/callback` with `state` and either `code` or `error=refused`."}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+  /v1/auth/session:
+    post:
+      tags: [sign-in]
+      summary: Exchanges a code for a session
+      description: |
+        The signature is over these lines: `kryv/v1/device`, the origin, the code, and the public key in
+        base64url. If the plan has no room, the answer is 402 with the devices, and the code can be used
+        again for five minutes with the one to replace. Any other failure spends the code.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code, verifier, key, signature]
+              properties:
+                code: {$ref: "#/components/schemas/Bytes32"}
+                verifier: {$ref: "#/components/schemas/Bytes32"}
+                key: {$ref: "#/components/schemas/Bytes32", description: "Ed25519 public key of the device."}
+                signature: {$ref: "#/components/schemas/Bytes64"}
+                replace: {type: [string, "null"], format: uuid, description: "Device to revoke to make room."}
+      responses:
+        "200": {$ref: "#/components/responses/Session"}
+        "400": {$ref: "#/components/responses/Error"}
+        "402": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [sign-in]
+      summary: Signs out
+      responses:
+        "204": {description: "Done."}
+  /v1/auth/renew:
+    post:
+      tags: [sign-in]
+      summary: Replaces the tokens
+      description: |
+        Signed as any other, with the refresh token as the token. Each refresh token works until the
+        device uses the ones that replaced it. Using it after that ends the session.
+      responses:
+        "200": {$ref: "#/components/responses/Session"}
+        "401": {$ref: "#/components/responses/Error"}
+  /v1/auth/{provider}/callback:
+    get:
+      tags: [browser]
+      summary: Where the provider sends the browser
+      security: []
+      parameters:
+        - {name: provider, in: path, required: true, schema: {type: string}}
+        - {name: code, in: query, schema: {type: string}}
+        - {name: state, in: query, schema: {type: string}}
+      responses:
+        "303": {description: "To the confirmation."}
+        "400": {description: "A page that says that it did not work."}
+  /v1/auth/confirm:
+    get:
+      tags: [browser]
+      summary: Asks whether to connect the computer
+      security: []
+      responses:
+        "200": {description: "The question."}
+        "400": {description: "A page that says that it did not work."}
+    post:
+      tags: [browser]
+      summary: Answers it
+      security: []
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                token: {type: string}
+                answer: {enum: ["yes", "no"]}
+      responses:
+        "303": {description: "To the application."}
+        "400": {description: "A page that says that it did not work."}
+  /v1/auth/passkey/options:
+    get:
+      tags: [browser]
+      summary: Options to use a passkey
+      security: []
+      responses:
+        "200": {description: "The options as JSON of the Web Authentication standard."}
+        "400": {$ref: "#/components/responses/Error"}
+  /v1/auth/passkey:
+    post:
+      tags: [browser]
+      summary: Signs in with a passkey
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                credential: {type: string, description: "The credential as the browser writes it."}
+      responses:
+        "200": {description: "The next page."}
+        "400": {$ref: "#/components/responses/Error"}
+  /v1/auth/recovery:
+    post:
+      tags: [browser]
+      summary: Signs in with a recovery code
+      security: []
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                code: {type: string}
+      responses:
+        "303": {description: "To the confirmation."}
+        "400": {description: "A page that says that it did not work."}
+  /v1/auth/passkey.js:
+    get:
+      tags: [browser]
+      summary: The script of the passkey pages
+      security: []
+      responses:
+        "200": {description: "The script."}
+  /v1/auth/style.css:
+    get:
+      tags: [browser]
+      summary: The style of the pages
+      security: []
+      responses:
+        "200": {description: "The style."}
+  /v1/account:
+    get:
+      tags: [account]
+      summary: The account, its plan and how much of it is used
+      responses:
+        "200":
+          description: The account.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: {type: string, format: uuid}
+                  login: {type: string, description: "Only to show it. It can change."}
+                  providers: {type: array, items: {type: string}}
+                  recoveryCodes: {type: integer}
+                  plan: {enum: [free, pro]}
+                  limits:
+                    type: object
+                    properties:
+                      projects: {type: integer}
+                      devices: {type: integer}
+                      historyDays: {type: integer}
+                      bytes: {type: integer}
+                      records: {type: integer}
+                  used:
+                    type: object
+                    properties:
+                      projects: {type: integer}
+                      devices: {type: integer}
+                      records: {type: integer}
+                      bytes: {type: integer}
+    delete:
+      tags: [account]
+      summary: Deletes the account and everything in it
+      description: Needs a recent sign-in. It cannot be undone.
+      responses:
+        "204": {description: "Done."}
+        "403": {$ref: "#/components/responses/Error"}
+  /v1/devices:
+    get:
+      tags: [account]
+      summary: The devices with access
+      responses:
+        "200":
+          description: The devices.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  current: {type: string, format: uuid}
+                  devices: {type: array, items: {$ref: "#/components/schemas/Device"}}
+  /v1/devices/{id}:
+    patch:
+      tags: [account]
+      summary: Changes the name of a device
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody: {$ref: "#/components/requestBodies/Name"}
+      responses:
+        "204": {description: "Done."}
+        "404": {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [account]
+      summary: Revokes a device, which loses access at once
+      description: Needs a recent sign-in.
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "204": {description: "Done."}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+  /v1/recovery-codes:
+    post:
+      tags: [account]
+      summary: Creates recovery codes, which replace the previous ones
+      description: Needs a recent sign-in. The codes are not shown again.
+      responses:
+        "200":
+          description: Eight codes. Each one signs in once.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  codes: {type: array, items: {type: string}}
+        "403": {$ref: "#/components/responses/Error"}
+  /v1/providers/{name}:
+    delete:
+      tags: [account]
+      summary: Stops signing in with a provider
+      description: |
+        Needs a recent sign-in, and two passkeys or one passkey and a recovery code. A provider that was
+        removed creates a new account the next time.
+      parameters:
+        - {name: name, in: path, required: true, schema: {enum: [github]}}
+      responses:
+        "204": {description: "Done."}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /v1/passkeys:
+    get:
+      tags: [account]
+      summary: The passkeys
+      responses:
+        "200":
+          description: The passkeys.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  passkeys:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string, format: uuid}
+                        name: {type: string}
+                        created: {type: integer}
+    post:
+      tags: [account]
+      summary: Starts adding a passkey
+      description: Needs a recent sign-in.
+      requestBody: {$ref: "#/components/requestBodies/Name"}
+      responses:
+        "200":
+          description: The page to open in the browser, which works once and for five minutes.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url: {type: string, format: uri}
+        "403": {$ref: "#/components/responses/Error"}
+  /v1/passkeys/{id}:
+    delete:
+      tags: [account]
+      summary: Removes a passkey
+      description: Needs a recent sign-in.
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "204": {description: "Done."}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /v1/passkeys/add:
+    get:
+      tags: [browser]
+      summary: The page to add a passkey
+      security: []
+      responses:
+        "200": {description: "The page. The ticket is in the fragment of the address."}
+  /v1/passkeys/options:
+    post:
+      tags: [browser]
+      summary: Options to create a passkey
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ticket: {$ref: "#/components/schemas/Bytes32"}
+      responses:
+        "200": {description: "The options as JSON of the Web Authentication standard."}
+        "400": {$ref: "#/components/responses/Error"}
+  /v1/passkeys/finish:
+    post:
+      tags: [browser]
+      summary: Adds the passkey
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ticket: {$ref: "#/components/schemas/Bytes32"}
+                credential: {type: string}
+      responses:
+        "204": {description: "Done."}
+        "400": {$ref: "#/components/responses/Error"}
+  /v1/keys:
+    get:
+      tags: [sync]
+      summary: The wrapped vault key
+      responses:
+        "200":
+          description: The last version.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: {type: integer}
+                  contents: {type: string, description: "Up to 1 KiB that the server does not understand."}
+        "404": {$ref: "#/components/responses/Error"}
+    put:
+      tags: [sync]
+      summary: Replaces the wrapped vault key
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [base, contents]
+              properties:
+                base: {type: integer, description: "Version that it replaces, or 0 for the first one."}
+                contents: {type: string}
+      responses:
+        "200": {description: "The new version."}
+        "409": {$ref: "#/components/responses/Error"}
+  /v1/sync/push:
+    post:
+      tags: [sync]
+      summary: Sends changes, which are accepted together or not at all
+      description: |
+        Up to 500 records of 256 KiB, and 3 MiB in all. The first record of a project is the project
+        itself, with the same `id` and `project`. The new head of the chain is
+        `SHA-256(link || code)`, and the first `previous` is 32 zero bytes.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [previous, link, code, records]
+              properties:
+                previous: {$ref: "#/components/schemas/Bytes32", description: "Head of the chain that the device knows."}
+                link: {type: string, description: "What this push has. Only the clients understand it."}
+                code: {$ref: "#/components/schemas/Bytes32", description: "Authentication code of the link."}
+                records:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items: {$ref: "#/components/schemas/Change"}
+      responses:
+        "200":
+          description: The new end of the chain.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  seq: {type: integer}
+                  head: {$ref: "#/components/schemas/Bytes32"}
+        "402": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /v1/sync/pull:
+    get:
+      tags: [sync]
+      summary: The changes after the ones that the device has
+      description: |
+        A record comes only with its last change. A link can name records that are not in the page,
+        because they changed later, or because their contents were removed.
+      parameters:
+        - {name: after, in: query, required: true, description: "Number of the last link that the device has.", schema: {type: integer, minimum: 0}}
+      responses:
+        "200":
+          description: A page.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  links:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        seq: {type: integer}
+                        link: {type: string}
+                        code: {$ref: "#/components/schemas/Bytes32"}
+                  records:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {$ref: "#/components/schemas/Bytes16"}
+                        rev: {type: integer}
+                        payload: {type: string}
+                  seq: {type: integer, description: "Number of the last link of the account."}
+                  head: {$ref: "#/components/schemas/Bytes32"}
+                  more: {type: boolean}
+components:
+  securitySchemes:
+    token: {type: http, scheme: bearer}
+    time: {type: apiKey, in: header, name: Kryv-Time, description: "Unix milliseconds in 13 digits."}
+    nonce: {type: apiKey, in: header, name: Kryv-Nonce, description: "16 random bytes."}
+    signature: {type: apiKey, in: header, name: Kryv-Signature, description: "Ed25519 signature of 64 bytes."}
+  parameters:
+    Id: {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+  requestBodies:
+    Name:
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [name]
+            properties:
+              name: {$ref: "#/components/schemas/Name"}
+  responses:
+    Error:
+      description: See the table of errors.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error: {type: string}
+    Session:
+      description: A session. The tokens are not shown again.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              account: {type: string, format: uuid}
+              device: {type: string, format: uuid}
+              access: {$ref: "#/components/schemas/Bytes32"}
+              refresh: {$ref: "#/components/schemas/Bytes32"}
+              seconds: {type: integer, description: "How long the access token lasts."}
+  schemas:
+    Bytes16: {type: string, pattern: "^[A-Za-z0-9_-]{22}$"}
+    Bytes32: {type: string, pattern: "^[A-Za-z0-9_-]{43}$"}
+    Bytes64: {type: string, pattern: "^[A-Za-z0-9_-]{86}$"}
+    Name: {type: string, minLength: 1, maxLength: 64, description: "One line without invisible characters."}
+    Device:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        created: {type: integer}
+        seen: {type: integer}
+    Change:
+      type: object
+      additionalProperties: false
+      required: [id, project, base]
+      properties:
+        id: {$ref: "#/components/schemas/Bytes16"}
+        project: {$ref: "#/components/schemas/Bytes16", description: "Cannot change."}
+        base: {type: integer, minimum: 0, description: "Revision that it replaces. The new one is the next."}
+        deleted: {type: boolean}
+        history: {type: boolean, description: "A previous value. It cannot change and lasts as long as the plan says."}
+        payload: {type: [string, "null"], description: "Ciphertext. Nothing removes it from the server."}
