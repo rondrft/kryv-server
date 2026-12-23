@@ -130,10 +130,14 @@ class SessionTest extends ServerTest {
 
     @Test
     void signingOutEndsEverything() {
-        TestDevice device = device(newUser());
+        String user = newUser();
+        TestDevice device = device(user);
+        TestDevice other = device(user);
         assertThat(device.call("DELETE", "/v1/auth/session").status()).isEqualTo(204);
-        assertError(device.call("GET", "/v1/account"), 401, "session");
-        assertError(device.renew(), 401, "session");
+        assertError(device.call("GET", "/v1/account"), 401, "revoked");
+        assertError(device.renew(), 401, "revoked");
+        // Its place is free again.
+        assertThat(other.call("GET", "/v1/devices").json().get("devices").size()).isEqualTo(1);
     }
 
     @Test

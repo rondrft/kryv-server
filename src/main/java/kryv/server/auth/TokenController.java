@@ -3,6 +3,7 @@ package kryv.server.auth;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Optional;
 import java.util.UUID;
+import kryv.server.account.Devices;
 import kryv.server.security.SecurityLog;
 import kryv.server.security.SecurityLog.Event;
 import kryv.server.web.ApiException;
@@ -38,12 +39,14 @@ class TokenController {
 
     private final Logins logins;
     private final Sessions sessions;
+    private final Devices devices;
     private final RateLimiter limiter;
     private final SecurityLog log;
 
-    TokenController(Logins logins, Sessions sessions, RateLimiter limiter, SecurityLog log) {
+    TokenController(Logins logins, Sessions sessions, Devices devices, RateLimiter limiter, SecurityLog log) {
         this.logins = logins;
         this.sessions = sessions;
+        this.devices = devices;
         this.limiter = limiter;
         this.log = log;
     }
@@ -80,10 +83,11 @@ class TokenController {
         return session(caller.account(), caller.device(), tokens);
     }
 
+    /** The device forgets its key, so its place has to be free for another one. */
     @DeleteMapping("/v1/auth/session")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void end(Caller caller) {
-        sessions.endAll(caller.device());
+        devices.revoke(caller.account(), caller.device());
         log.record(Event.SIGNED_OUT, caller.account(), caller.device());
     }
 

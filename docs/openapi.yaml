@@ -98,6 +98,7 @@ paths:
     delete:
       tags: [sign-in]
       summary: Signs out
+      description: Removes this device from the account, because it forgets its key.
       responses:
         "204": {description: "Done."}
   /v1/auth/renew:
