@@ -160,7 +160,11 @@ public class Passkeys {
         try {
             data = webAuthn.verifyRegistrationResponseJSON(
                     response, new RegistrationParameters(server(found.challenge()), ALGORITHMS, true, true));
-        } catch (DataConversionException | JacksonException | VerificationException | NullPointerException e) {
+        } catch (DataConversionException
+                | JacksonException
+                | VerificationException
+                | NullPointerException
+                | ClassCastException e) {
             throw refused();
         }
         var authenticator = Objects.requireNonNull(data.getAttestationObject()).getAuthenticatorData();
@@ -214,8 +218,8 @@ public class Passkeys {
         AuthenticationData data;
         try {
             data = webAuthn.parseAuthenticationResponseJSON(response);
-        } catch (DataConversionException | JacksonException | NullPointerException e) {
-            // The library does not check that the parts are there.
+        } catch (DataConversionException | JacksonException | NullPointerException | ClassCastException e) {
+            // The library does not check that the parts are there, nor what they are.
             return Optional.empty();
         }
         if (data.getCredentialId() == null || data.getAuthenticatorData() == null) {

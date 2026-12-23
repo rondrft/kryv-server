@@ -354,10 +354,31 @@ class HostileTest extends ServerTest {
         assertThat(other.browse(next).body()).contains(name);
     }
 
+    @Test
+    void anImpossiblePasskeyIsRefused() {
+        TestDevice device = fresh();
+        SoftwareAuthenticator key = new SoftwareAuthenticator(URL);
+        key.user = Secrets.random(16);
+        String credential = key.get(challenge(device));
+        // The data of a passkey says that a map of extensions comes next, and it is something else.
+        String broken = credential.replaceAll(
+                "\"authenticatorData\":\"[^\"]*\"",
+                "\"authenticatorData\":\"" + Secrets.encode(withFalseExtensions()) + "\"");
+        assertError(device.postJson("/v1/auth/passkey", Map.of("credential", broken)), 400, "passkey");
+    }
+
     private static byte[] withFalseExtensions() {
         byte[] data = new byte[38];
         data[32] = (byte) 0x85;
         data[37] = 0x01;
         return data;
+    }
+
+    @Test
+    void aNameWithoutAnythingToSeeIsRefused() {
+        TestDevice device = device(newUser());
+        for (String name : List.of("\u3164", "\u00a0", "\u2800", "\u115f\u1160")) {
+            assertError(device.call("PATCH", "/v1/devices/" + device.id, Map.of("name", name)), 400, "invalid");
+        }
     }
 }

@@ -36,7 +36,14 @@ public final class Input {
         String name = text.strip();
         require(!name.isEmpty() && name.length() <= NAME_LENGTH);
         require(name.codePoints().noneMatch(Input::isDeceptive));
+        require(name.codePoints().anyMatch(Input::isVisible));
         return name;
+    }
+
+    private static boolean isVisible(int c) {
+        // These are letters or symbols for Unicode, and look like a space.
+        boolean isBlank = c == 0x115F || c == 0x1160 || c == 0x2800 || c == 0x3164 || c == 0xFFA0;
+        return !isBlank && !Character.isSpaceChar(c);
     }
 
     private static boolean isDeceptive(int c) {
