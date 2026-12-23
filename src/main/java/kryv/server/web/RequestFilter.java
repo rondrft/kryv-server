@@ -65,6 +65,10 @@ class RequestFilter extends OncePerRequestFilter {
         try {
             limiter.check(RateLimiter.Kind.ANY, request.getRemoteAddr());
             String path = request.getRequestURI();
+            // The checks here look at the path as it is written, and the methods are found by what it means.
+            if (path.indexOf('%') >= 0 || path.indexOf(';') >= 0) {
+                throw ApiException.notFound();
+            }
             if (path.startsWith("/v1/sync/")) {
                 Turns.Turn turn = turns.take(account(request));
                 try {

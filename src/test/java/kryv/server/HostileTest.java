@@ -136,6 +136,14 @@ class HostileTest extends ServerTest {
         }
     }
 
+    @Test
+    void anotherWayToWriteAPathIsNotAPath() {
+        TestDevice device = device(newUser());
+        for (String path : List.of("/v1/%73ync/pull?after=0", "/v1/sync;a/pull?after=0", "/v1/account;a=b")) {
+            assertError(device.call("GET", path), 404, "not_found");
+        }
+    }
+
     private static String ticket(TestDevice device) {
         String url = device.call("POST", "/v1/passkeys", Map.of("name", "Fake")).json().path("url").asString();
         return url.replaceAll(".*#", "");
