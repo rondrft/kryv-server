@@ -337,6 +337,23 @@ class HostileTest extends ServerTest {
         assertThat(db.sql(sql).param(owner.id).query(String.class).single()).isNotEmpty();
     }
 
+    /** Otherwise somebody could offer their own account, and it would look like the one of the user. */
+    @Test
+    void anAccountWithoutAProviderCanBeToldApart() {
+        TestDevice owner = device(newUser());
+        SoftwareAuthenticator key = add(owner);
+        owner.call("POST", "/v1/recovery-codes");
+        assertThat(owner.call("DELETE", "/v1/providers/github").status()).isEqualTo(204);
+        String name = owner.call("GET", "/v1/account").json().path("login").asString();
+        assertThat(name).contains(owner.account.substring(0, 8));
+        TestDevice other = fresh();
+        String next = other.postJson("/v1/auth/passkey", Map.of("credential", key.get(challenge(other))))
+                .json()
+                .path("next")
+                .asString();
+        assertThat(other.browse(next).body()).contains(name);
+    }
+
     private static byte[] withFalseExtensions() {
         byte[] data = new byte[38];
         data[32] = (byte) 0x85;

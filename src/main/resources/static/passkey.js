@@ -34,6 +34,20 @@ async function signIn() {
   location.assign(next);
 }
 
+// Whoever sent the address chose the account, so the user has to see which one it is.
+async function show() {
+  const { user } = await send("/v1/passkeys/options", { ticket });
+  message.textContent = `The passkey will open the account "${user.displayName}". Continue only if it is yours and you have just asked for this in Kryv.`;
+  button.disabled = false;
+}
+
+if (isAdding) {
+  button.disabled = true;
+  show().catch(() => {
+    message.textContent = "This page does not work any more. Go back to Kryv and start over.";
+  });
+}
+
 button.addEventListener("click", async () => {
   button.disabled = true;
   try {

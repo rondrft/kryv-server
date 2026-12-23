@@ -121,13 +121,13 @@ public class Accounts {
         return settings.plans().get(name);
     }
 
-    /** A name to show for the account. */
+    /** A name to show for the account. Nobody should take the one of somebody else for their own. */
     public String loginName(UUID account) {
         return db.sql("SELECT login FROM identity WHERE account_id = ? ORDER BY provider LIMIT 1")
                 .param(account)
                 .query(String.class)
                 .optional()
-                .orElse("your account");
+                .orElseGet(() -> "account " + account.toString().substring(0, 8) + " without GitHub");
     }
 
     public List<String> providers(UUID account) {
