@@ -1,0 +1,64 @@
+spring:
+  config:
+    # For running it by hand. The file is not in the repository.
+    import: optional:file:.env[.properties]
+  application:
+    name: kryv-server
+  main:
+    banner-mode: "off"
+  datasource:
+    url: ${KRYV_DB_URL:jdbc:postgresql://localhost:5432/kryv}
+    username: ${KRYV_DB_USER:kryv}
+    password: ${KRYV_DB_PASSWORD:}
+  web:
+    resources:
+      add-mappings: false
+  servlet:
+    multipart:
+      enabled: false
+  threads:
+    virtual:
+      enabled: true
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+      fail-on-trailing-tokens: true
+server:
+  address: ${KRYV_BIND:127.0.0.1}
+  port: ${KRYV_PORT:8080}
+  shutdown: graceful
+  # Turn it on only behind a proxy that replaces these headers. Otherwise anyone chooses the
+  # address that the rate limits count.
+  forward-headers-strategy: ${KRYV_FORWARD_HEADERS:none}
+  error:
+    whitelabel:
+      enabled: false
+  tomcat:
+    max-http-form-post-size: 16KB
+    max-swallow-size: 4MB
+    connection-timeout: 10s
+  max-http-request-header-size: 8KB
+logging:
+  level:
+    root: INFO
+    # Both can write parameters, which here are tokens, at more detailed levels.
+    org.springframework.web: INFO
+    org.springframework.jdbc: INFO
+kryv:
+  public-url: ${KRYV_PUBLIC_URL:http://localhost:8080}
+  github:
+    client-id: ${KRYV_GITHUB_CLIENT_ID:}
+    client-secret: ${KRYV_GITHUB_CLIENT_SECRET:}
+  plans:
+    free:
+      projects: 5
+      devices: 2
+      history: 30d
+      bytes: 52428800
+      records: 50000
+    pro:
+      projects: 100
+      devices: 20
+      history: 365d
+      bytes: 1073741824
+      records: 500000

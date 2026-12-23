@@ -1,0 +1,75 @@
+package kryv.server.web;
+
+import java.time.Clock;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import kryv.server.Settings;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Component;
+
+/**
+ * Counts requests in memory, which is enough for one instance. With several, each one allows as much,
+ * so the proxy has to limit too.
+ */
+@Component
+public class RateLimiter {
+    /** What is limited, with the requests per minute. */
+    public enum Kind {
+        /** By address: opening a sign-in, exchanging a code, renewing a session. */
+        SIGN_IN(30),
+        /** By address: recovery codes, which are the only thing that somebody could try to guess. */
+        RECOVERY(5),
+        /** By address, before knowing who asks. */
+        ANY(600),
+        /** By device. */
+        DEVICE(300),
+        /** By device. */
+        PUSH(60);
+
+        private final int perMinute;
+
+        Kind(int perMinute) {
+            this.perMinute = perMinute;
+        }
+    }
+
+    private record Key(Kind kind, String who) {}
+
+    private record Bucket(double tokens, long at) {}
+
+    private static final int MOST = 100_000;
+
+    private final Clock clock;
+    private final int factor;
+
+    // The oldest goes first when there are too many, so nobody can fill the memory.
+    private final Map<Key, Bucket> buckets = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Key, Bucket> eldest) {
+            return size() > MOST;
+        }
+    };
+
+    RateLimiter(Clock clock, Settings settings) {
+        this.clock = clock;
+        this.factor = settings.rateLimitFactor();
+    }
+
+    /** Counts one request, or refuses it. */
+    public void check(Kind kind, String who) {
+        double most = (double) kind.perMinute * factor;
+        long now = clock.millis();
+        synchronized (buckets) {
+            Key key = new Key(kind, who);
+            Bucket last = buckets.getOrDefault(key, new Bucket(most, now));
+            double tokens = Math.min(most, last.tokens() + Math.max(0, now - last.at()) * most / 60_000);
+            boolean isAllowed = tokens >= 1;
+            buckets.put(key, new Bucket(isAllowed ? tokens - 1 : tokens, now));
+            if (!isAllowed) {
+                long seconds = (long) Math.ceil((1 - tokens) * 60 / most);
+                throw new ApiException(
+                        HttpStatus.TOO_MANY_REQUESTS, "slow_down", Map.of("seconds", Math.max(1, seconds)));
+            }
+        }
+    }
+}
