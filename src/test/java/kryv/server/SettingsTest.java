@@ -19,7 +19,7 @@ class SettingsTest {
     @ParameterizedTest
     @ValueSource(strings = {
         "http://kryv.example", "https://kryv.example/", "https://kryv.example/api", "https://user@kryv.example",
-        "https://kryv.example?x=1", "ftp://localhost"
+        "https://kryv.example?x=1", "ftp://localhost", "https://Kryv.example", "https://kryv.example:443", "http://localhost:80"
     })
     void thePublicUrlHasToBeASecureOrigin(String url) {
         assertThatThrownBy(() -> with(url)).isInstanceOf(IllegalArgumentException.class);

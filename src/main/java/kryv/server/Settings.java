@@ -31,6 +31,10 @@ public record Settings(
                 && publicUrl.getRawQuery() == null
                 && publicUrl.getRawFragment() == null
                 && publicUrl.getRawUserInfo() == null;
+        String host = String.valueOf(publicUrl.getHost());
+        boolean isUsualPort = publicUrl.getPort() == (isHttp ? 80 : 443);
+        // Every signature has it, so it has to be written as the clients do.
+        isOrigin = isOrigin && !isUsualPort && host.chars().noneMatch(Character::isUpperCase);
         if (!isOrigin || !("https".equals(publicUrl.getScheme()) || (isLocal && isHttp))) {
             throw new IllegalArgumentException("kryv.public-url has to be an https origin without a path");
         }
