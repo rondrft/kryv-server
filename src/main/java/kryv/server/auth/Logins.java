@@ -236,6 +236,15 @@ public class Logins {
     @Transactional(noRollbackFor = ApiException.class)
     public SignedIn exchange(
             String code, byte[] verifier, String publicKeyText, byte[] publicKey, byte[] signature, Optional<UUID> replace) {
+        // Whoever closes a door locks the account first and then ends its sign-ins.
+        db.sql("""
+                SELECT 1 FROM account WHERE id = (
+                    SELECT coalesce(l.account_id, i.account_id)
+                    FROM login l LEFT JOIN identity i ON i.provider = l.provider AND i.subject = l.subject
+                    WHERE l.code_hash = ?) FOR NO KEY UPDATE""")
+                .param(Secrets.sha256(code))
+                .query()
+                .listOfRows();
         Row row = db.sql("SELECT * FROM login WHERE code_hash = ? AND stage = 'approved' AND expires_at > ? FOR UPDATE")
                 .params(Secrets.sha256(code), OffsetDateTime.now(clock))
                 .query(Logins::row)

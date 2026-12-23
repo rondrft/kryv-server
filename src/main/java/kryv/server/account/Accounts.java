@@ -61,10 +61,14 @@ public class Accounts {
         return account;
     }
 
-    /** Locks an account until the end of the transaction, so that its limits are counted one at a time. */
+    /**
+     * Locks an account until the end of the transaction, so that its limits are counted one at a time.
+     * It has to come before any other lock of what the account has: in another order, two requests would
+     * wait for each other.
+     */
     @Transactional(propagation = Propagation.MANDATORY)
     public Settings.Plan lock(UUID account) {
-        return plan(db.sql("SELECT plan FROM account WHERE id = ? FOR UPDATE")
+        return plan(db.sql("SELECT plan FROM account WHERE id = ? FOR NO KEY UPDATE")
                 .param(account)
                 .query(String.class)
                 .single());
@@ -76,7 +80,7 @@ public class Accounts {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public Settings.Plan lock(UUID account, UUID device) {
-        String plan = db.sql("SELECT plan FROM account WHERE id = ? FOR UPDATE")
+        String plan = db.sql("SELECT plan FROM account WHERE id = ? FOR NO KEY UPDATE")
                 .param(account)
                 .query(String.class)
                 .optional()

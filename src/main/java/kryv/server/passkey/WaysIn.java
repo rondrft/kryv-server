@@ -85,6 +85,10 @@ public class WaysIn {
     /** Spends a recovery code. */
     @Transactional
     public Optional<UUID> useCode(String code) {
+        db.sql("SELECT 1 FROM account WHERE id = (SELECT account_id FROM recovery_code WHERE code_hash = ?) FOR NO KEY UPDATE")
+                .param(hash(code))
+                .query()
+                .listOfRows();
         Optional<UUID> account = db.sql("DELETE FROM recovery_code WHERE code_hash = ? RETURNING account_id")
                 .param(hash(code))
                 .query(UUID.class)

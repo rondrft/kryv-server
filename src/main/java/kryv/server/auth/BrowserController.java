@@ -20,6 +20,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -116,9 +117,11 @@ class BrowserController {
         return passkeys.requestOptions(logins.passkeyChallenge(cookie).orElseThrow(ApiException::invalid));
     }
 
+    /** One transaction, so that nobody removes the passkey between checking it and using it. */
     @Open
+    @Transactional(noRollbackFor = ApiException.class)
     @PostMapping(path = "/v1/auth/passkey", consumes = MediaType.APPLICATION_JSON_VALUE)
-    Map<String, String> passkey(
+    public Map<String, String> passkey(
             @CookieValue(name = COOKIE, defaultValue = "") String cookie,
             @RequestBody PasskeyAnswer answer,
             HttpServletRequest request) {
@@ -133,9 +136,11 @@ class BrowserController {
         return Map.of("next", "/v1/auth/confirm");
     }
 
+    /** One transaction, for the same reason. */
     @Open
+    @Transactional
     @PostMapping(path = "/v1/auth/recovery", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
-    ResponseEntity<String> recovery(
+    public ResponseEntity<String> recovery(
             @CookieValue(name = COOKIE, defaultValue = "") String cookie,
             @RequestParam String code,
             HttpServletRequest request) {

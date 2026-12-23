@@ -165,6 +165,26 @@ class HostileTest extends ServerTest {
         }
     }
 
+    @Test
+    void revokingDoesNotCollideWithASignIn() throws Exception {
+        String user = newUser();
+        TestDevice owner = device(user);
+        TestDevice lost = device(user);
+        TestDevice thief = fresh();
+        String code = thief.approve(thief.reachConfirmation(user));
+        CompletableFuture<TestDevice.Answer> revoke;
+        CompletableFuture<TestDevice.Answer> exchange;
+        try (Connection held = holdAccount(owner)) {
+            revoke = later(() -> owner.call("DELETE", "/v1/devices/" + lost.id));
+            awaitWaiting(1);
+            exchange = later(() -> thief.exchange(code, null));
+            awaitWaiting(2);
+            held.rollback();
+        }
+        assertThat(revoke.get().status()).isEqualTo(204);
+        assertError(exchange.get(), 400, "code");
+    }
+
     private static String ticket(TestDevice device) {
         String url = device.call("POST", "/v1/passkeys", Map.of("name", "Fake")).json().path("url").asString();
         return url.replaceAll(".*#", "");
@@ -184,6 +204,48 @@ class HostileTest extends ServerTest {
     private static String challenge(TestDevice device) {
         device.start("passkey");
         return device.browse("/v1/auth/passkey/options").json().path("challenge").asString();
+    }
+
+    @Test
+    void aSignInWithAPasskeyDoesNotSurviveItsRemoval() throws Exception {
+        TestDevice owner = device(newUser());
+        SoftwareAuthenticator key = add(owner);
+        String id = owner.call("GET", "/v1/passkeys").json().path("passkeys").get(0).path("id").asString();
+        TestDevice thief = fresh();
+        String credential = key.get(challenge(thief));
+        CompletableFuture<TestDevice.Answer> remove;
+        CompletableFuture<TestDevice.Answer> use;
+        try (Connection held = hold("SELECT 1 FROM passkey WHERE id = '" + id + "' FOR UPDATE")) {
+            use = later(() -> thief.postJson("/v1/auth/passkey", Map.of("credential", credential)));
+            awaitWaiting(1);
+            remove = later(() -> owner.call("DELETE", "/v1/passkeys/" + id));
+            awaitWaiting(2);
+            held.rollback();
+        }
+        assertThat(use.get().status()).isEqualTo(200);
+        assertThat(remove.get().status()).isEqualTo(204);
+        assertThat(thief.browse("/v1/auth/confirm").status()).isEqualTo(400);
+    }
+
+    @Test
+    void aSignInWithARecoveryCodeDoesNotSurviveNewCodes() throws Exception {
+        TestDevice owner = device(newUser());
+        String code = owner.call("POST", "/v1/recovery-codes").json().path("codes").get(0).asString();
+        TestDevice thief = fresh();
+        thief.start("recovery");
+        CompletableFuture<TestDevice.Answer> replace;
+        try (Connection held = hold(
+                "SELECT 1 FROM recovery_code WHERE account_id = '" + owner.account + "' FOR UPDATE")) {
+            CompletableFuture<TestDevice.Answer> use =
+                    later(() -> thief.submit("/v1/auth/recovery", Map.of("code", code)));
+            awaitWaiting(1);
+            replace = later(() -> owner.call("POST", "/v1/recovery-codes"));
+            awaitWaiting(2);
+            held.rollback();
+            use.get();
+        }
+        assertThat(replace.get().status()).isEqualTo(200);
+        assertThat(thief.browse("/v1/auth/confirm").status()).isEqualTo(400);
     }
 
     private long events(TestDevice device) {

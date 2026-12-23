@@ -221,6 +221,10 @@ public class Passkeys {
         if (data.getCredentialId() == null || data.getAuthenticatorData() == null) {
             return Optional.empty();
         }
+        db.sql("SELECT 1 FROM account WHERE id = (SELECT account_id FROM passkey WHERE credential_id = ?) FOR NO KEY UPDATE")
+                .param(data.getCredentialId())
+                .query()
+                .listOfRows();
         Optional<Stored> found = db.sql("SELECT * FROM passkey WHERE credential_id = ? FOR UPDATE")
                 .param(data.getCredentialId())
                 .query((row, number) -> new Stored(
