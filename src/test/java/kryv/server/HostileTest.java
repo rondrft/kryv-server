@@ -288,6 +288,55 @@ class HostileTest extends ServerTest {
                 .single();
     }
 
+    @Test
+    void aRevokedDeviceDoesNotFillTheLogOfItsOwner() {
+        String user = newUser();
+        TestDevice owner = device(user);
+        TestDevice thief = device(user);
+        owner.call("DELETE", "/v1/devices/" + thief.id);
+        long before = events(owner);
+        for (int i = 0; i < 5; i++) {
+            TestDevice.Signed request = thief.prepare("GET", "/v1/account", null).sign();
+            request.signature = Secrets.encode(new byte[64]);
+            assertError(request.send(), 401, "session");
+        }
+        assertThat(events(owner)).isEqualTo(before);
+    }
+
+    @Test
+    void everyLinkTakesRoom() {
+        TestDevice device = device(newUser());
+        String project = recordId();
+        device.push(List.of(change(project, project, 0)));
+        long before = device.call("GET", "/v1/account").json().path("used").path("bytes").asLong();
+        byte[] link = Secrets.random(1);
+        assertThat(device.call(
+                                "POST",
+                                "/v1/sync/push",
+                                Map.of(
+                                        "previous", Secrets.encode(device.head),
+                                        "link", Secrets.encode(link),
+                                        "code", Secrets.encode(Secrets.random(32)),
+                                        "records", List.of(change(project, project, 1))))
+                        .status())
+                .isEqualTo(200);
+        long after = device.call("GET", "/v1/account").json().path("used").path("bytes").asLong();
+        assertThat(after - before).isGreaterThan(100);
+    }
+
+    @Test
+    void theNameOfARevokedDeviceIsForgotten() {
+        String user = newUser();
+        TestDevice owner = device(user);
+        TestDevice old = device(user);
+        owner.call("DELETE", "/v1/devices/" + old.id);
+        pass(Duration.ofDays(91));
+        cleanup.run();
+        String sql = "SELECT name FROM device WHERE id = CAST(? AS uuid)";
+        assertThat(db.sql(sql).param(old.id).query(String.class).single()).isEmpty();
+        assertThat(db.sql(sql).param(owner.id).query(String.class).single()).isNotEmpty();
+    }
+
     private static byte[] withFalseExtensions() {
         byte[] data = new byte[38];
         data[32] = (byte) 0x85;

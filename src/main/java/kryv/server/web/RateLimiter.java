@@ -29,7 +29,11 @@ public class RateLimiter {
         /** By device. */
         DEVICE(300),
         /** By device. */
-        PUSH(60);
+        PUSH(60),
+        /** By device: replacing the wrapped keys, which is recorded each time. */
+        KEYS(10),
+        /** By device: refusals that are recorded. */
+        REFUSAL(5);
 
         private final int perMinute;
 

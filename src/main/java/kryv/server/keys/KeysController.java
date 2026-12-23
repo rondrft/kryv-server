@@ -10,6 +10,7 @@ import kryv.server.security.SecurityLog.Event;
 import kryv.server.web.ApiException;
 import kryv.server.web.Caller;
 import kryv.server.web.Input;
+import kryv.server.web.RateLimiter;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,12 +33,14 @@ class KeysController {
     private final Clock clock;
     private final Accounts accounts;
     private final SecurityLog log;
+    private final RateLimiter limiter;
 
-    KeysController(JdbcClient db, Clock clock, Accounts accounts, SecurityLog log) {
+    KeysController(JdbcClient db, Clock clock, Accounts accounts, SecurityLog log, RateLimiter limiter) {
         this.db = db;
         this.clock = clock;
         this.accounts = accounts;
         this.log = log;
+        this.limiter = limiter;
     }
 
     @GetMapping("/v1/keys")
@@ -52,6 +55,7 @@ class KeysController {
     @Transactional
     @PutMapping("/v1/keys")
     public Map<String, Long> put(Caller caller, @RequestBody NewKeys keys) {
+        limiter.check(RateLimiter.Kind.KEYS, caller.device().toString());
         byte[] contents = Input.bytes(keys.contents(), 1, LARGEST);
         accounts.lock(caller.account(), caller.device());
         long current = db.sql("SELECT version FROM wrapped_keys WHERE account_id = ?")

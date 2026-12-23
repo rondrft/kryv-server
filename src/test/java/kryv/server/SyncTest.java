@@ -263,7 +263,7 @@ class SyncTest extends ServerTest {
         JsonNode used = device.call("GET", "/v1/account").json().path("used");
         assertThat(used.path("projects").asInt()).isZero();
         // Only the links, which are never deleted.
-        assertThat(used.path("bytes").asInt()).isEqualTo(300);
+        assertThat(used.path("bytes").asInt()).isEqualTo(300 + 3 * 128);
         assertThat(used.path("records").asInt()).isEqualTo(2);
     }
 

@@ -52,6 +52,9 @@ class SyncService {
 
     private final JdbcClient db;
     private final Clock clock;
+    /** What a link takes besides its contents. */
+    private static final int LINK_ROW = 128;
+
     private final Accounts accounts;
 
     SyncService(JdbcClient db, Clock clock, Accounts accounts) {
@@ -114,7 +117,7 @@ class SyncService {
         }
         requireProjects(account, seq);
         db.sql("UPDATE account SET link_bytes = link_bytes + ? WHERE id = ?")
-                .params(contents.length, account)
+                .params(contents.length + LINK_ROW, account)
                 .update();
         boolean isRemoval = changes.stream().allMatch(change -> change.payload() == null);
         requireRoom(plan, before, accounts.usage(account), isRemoval);

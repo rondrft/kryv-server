@@ -36,6 +36,9 @@ public class Cleanup {
                 .params(now, now.minus(SESSIONS))
                 .update();
         db.sql("DELETE FROM security_event WHERE at < ?").param(now.minus(EVENTS)).update();
+        db.sql("UPDATE device SET name = '' WHERE revoked_at < ? AND name <> ''")
+                .param(now.minus(EVENTS))
+                .update();
         // What a push is changing waits for the next time, because each would wait for the other.
         // The rows stay, because the chain of changes of the clients still names them.
         for (Map.Entry<String, Settings.Plan> plan : settings.plans().entrySet()) {

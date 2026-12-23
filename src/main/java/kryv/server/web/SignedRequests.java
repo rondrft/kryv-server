@@ -105,7 +105,7 @@ class SignedRequests implements HandlerInterceptor, HandlerMethodArgumentResolve
         String message = DeviceSignature.request(
                 settings.origin(), request.getMethod(), target, read.body(), time, nonceText, token);
         if (!DeviceSignature.isValid(found.publicKey(), message, signature)) {
-            sessions.refuse(Event.BAD_SIGNATURE, found);
+            refuse(Event.BAD_SIGNATURE, found);
             throw ApiException.session();
         }
         // From here on it is the device that asks, so it can be told what is wrong.
@@ -118,7 +118,7 @@ class SignedRequests implements HandlerInterceptor, HandlerMethodArgumentResolve
         }
         // Twice the skew: a time in the future is valid for longer.
         if (!sessions.useNonce(found.device(), nonce, SKEW.multipliedBy(2))) {
-            sessions.refuse(Event.REPLAY, found);
+            refuse(Event.REPLAY, found);
             throw ApiException.session();
         }
         // A renewal with a token that was already replaced has to reach the check of reuse.
@@ -130,6 +130,19 @@ class SignedRequests implements HandlerInterceptor, HandlerMethodArgumentResolve
             sessions.markUsed(found);
         }
         return found;
+    }
+
+    /** Records it, but not so many times that somebody with an old token can fill the log. */
+    private void refuse(Event event, Found found) {
+        if (found.isDeviceRevoked() || found.isExpired() || (found.isRevoked() && found.replacedBy() == null)) {
+            return;
+        }
+        try {
+            limiter.check(RateLimiter.Kind.REFUSAL, found.device().toString());
+        } catch (ApiException e) {
+            return;
+        }
+        sessions.refuse(event, found);
     }
 
     private static byte[] decoded(String text, int size) {
