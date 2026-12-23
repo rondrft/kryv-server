@@ -248,6 +248,21 @@ class HostileTest extends ServerTest {
         assertThat(thief.browse("/v1/auth/confirm").status()).isEqualTo(400);
     }
 
+    @Test
+    void deletingAnAccountEndsItsSignIns() {
+        String user = newUser();
+        TestDevice owner = device(user);
+        TestDevice pending = fresh();
+        String code = pending.approve(pending.reachConfirmation(user));
+        assertThat(owner.call("DELETE", "/v1/account").status()).isEqualTo(204);
+        assertError(pending.exchange(code, null), 400, "code");
+        long left = db.sql("SELECT count(*) FROM login WHERE subject = ?")
+                .param(Long.valueOf(user.split(":")[0]))
+                .query(Long.class)
+                .single();
+        assertThat(left).isZero();
+    }
+
     private long events(TestDevice device) {
         return db.sql("SELECT count(*) FROM security_event WHERE account_id = CAST(? AS uuid)")
                 .param(device.account)

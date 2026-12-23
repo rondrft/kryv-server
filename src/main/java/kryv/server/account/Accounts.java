@@ -159,6 +159,8 @@ public class Accounts {
     @Transactional
     public void delete(UUID account, UUID device) {
         lock(account, device);
+        // One that has not been exchanged only has the id of the provider, and would create it again.
+        endSignIns(account);
         db.sql("DELETE FROM account WHERE id = ?").param(account).update();
         log.record(Event.ACCOUNT_DELETED, null, null);
     }
