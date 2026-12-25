@@ -43,6 +43,12 @@ There are five minutes to choose, however many times it asks.
 **A sign-in is as old as its proof.** What needs a recent sign-in counts from the moment in which GitHub or
 the passkey answered, not from the end.
 
+**The vault key changes all at once.** The new contents wait apart, where no other device sees them, and one
+transaction replaces everything if nobody sent anything in the meantime. Changing it record by record would leave
+the others with a mix that they cannot read, for as long as a cut lasts. The limits of space apply
+to each of them apart, so an account can take twice its space until the change ends. What nobody finished is
+deleted after a day.
+
 **Contents are removed when the user stops synchronizing.** The rows stay without contents, because the
 chain names them. Deleting the account deletes the rows too.
 

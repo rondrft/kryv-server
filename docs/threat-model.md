@@ -50,6 +50,18 @@ or changes a way to sign in.
 browser, so the attacker does not receive it, and it needs a verifier that only the client that started
 has. The confirmation page names the computer.
 
+**Somebody with a stolen computer.** Until its owner removes it, it is a device like any other: if the vault is
+unlocked, or the thief knows the password, they can read everything and send changes. If it is locked they have
+ciphertext, and the keys of the device are inside. What needs a recent sign-in is refused, unless the browser is
+still signed in to GitHub.
+
+Once it is removed, the next request fails, a sign-in that it had not finished ends, and it receives nothing
+new. It keeps the copy of the vault that it had, with the vault key inside. That key also opens what
+the others write later, if the thief gets it from somewhere else, such as a copy of this database. Changing the
+vault key closes that: the server replaces the contents and the wrapped keys in one transaction, deletes the
+previous ones, and refuses whatever names the previous key. Copies of the database made before still
+have them, for as long as the backups last.
+
 **The server itself, or whoever controls it.** It cannot read or change the contents without the clients
 noticing. It can still:
 
@@ -57,6 +69,11 @@ noticing. It can still:
 - show old data to a device that has never synchronized, which cannot know that there is more, although
   it shows the date of the last change;
 - hide the changes of a device from another one for as long as it wants, without showing anything false;
+- keep what it was told to delete: contents, wrapped keys, and devices that were removed;
+- go on serving a device that was removed, and hide from the others that the vault key changed. If it also
+  has the vault key from that device, it can read and write what the others send under that key, until they
+  receive the new one;
+- give a device that accepts a new vault key an older state under that key, as it can with a new device;
 - see the metadata above, and who asks for what and when;
 - register a device of its own, which gives it nothing that it did not have.
 
