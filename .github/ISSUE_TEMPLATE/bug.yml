@@ -1,0 +1,26 @@
+name: Bug
+description: Something does not work as it should
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. **Do not include tokens, keys, addresses of users or copies of the database.** For a security problem use the private form instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: The lines with the request id of the answer (`X-Request-Id`). They have no tokens or data of users, but read them before sending.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Commit, and versions of Java and PostgreSQL
+    validations:
+      required: true

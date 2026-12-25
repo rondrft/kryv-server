@@ -52,6 +52,11 @@ database refuses most requests. `osv-scanner scan -L pom.xml` is an alternative 
 - [Account recovery](docs/account-recovery.md)
 - [Deployment](docs/deployment.md)
 
+## Contributing
+
+[CONTRIBUTING.md](CONTRIBUTING.md) has the checks and the rules, and [SECURITY.md](SECURITY.md) how to report a
+vulnerability in private.
+
 ## License
 
 [AGPL-3.0](LICENSE). The client is MIT or Apache-2.0.
