@@ -71,7 +71,9 @@ class SignedRequests implements HandlerInterceptor, HandlerMethodArgumentResolve
         }
         boolean isRenewal = method.hasMethodAnnotation(Renewal.class);
         Found found = check(request, isRenewal);
+        // Only after the signature, or somebody with a stolen token could use up the limits of its owner.
         limiter.check(RateLimiter.Kind.DEVICE, found.device().toString());
+        limiter.check(RateLimiter.Kind.ACCOUNT, found.account().toString());
         if (method.hasMethodAnnotation(RecentSignIn.class) && !found.isRecent()) {
             throw new ApiException(HttpStatus.FORBIDDEN, "sign_in_again");
         }

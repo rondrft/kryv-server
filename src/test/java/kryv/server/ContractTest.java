@@ -123,6 +123,36 @@ class ContractTest extends ServerTest {
     }
 
     @Test
+    void healthSaysOnlyYesOrNo() {
+        for (String path : new String[] {"/health/live", "/health/ready"}) {
+            TestDevice.Answer answer = plain("GET", path);
+            assertThat(answer.status()).isEqualTo(200);
+            assertThat(answer.body()).isEqualTo("{\"status\":\"ok\"}");
+        }
+        assertThat(plain("GET", "/health").status()).isEqualTo(404);
+    }
+
+    @Test
+    void everyRequestHasAnIdOfTheServer(CapturedOutput output) {
+        TestDevice.Answer first = nobody.send(HttpRequest.newBuilder(URI.create(URL + "/v1/account"))
+                .header("Kryv-Request", "invented-outside")
+                .GET());
+        String id = first.response().headers().firstValue("Kryv-Request").orElse("");
+        assertThat(id).matches("[A-Za-z0-9_-]{16}");
+        assertThat(plain("GET", "/v1/account").response().headers().firstValue("Kryv-Request").orElse("")).isNotEqualTo(id);
+        assertThat(output.getAll()).contains("request").doesNotContain("invented-outside");
+    }
+
+    @Test
+    void theLogNeverHasThePathNorTheQuery(CapturedOutput output) {
+        String id = UUID.randomUUID().toString();
+        plain("DELETE", "/v1/devices/" + id);
+        plain("GET", "/v1/auth/github/callback?code=fake-code-1&state=fake-state-1");
+        plain("GET", "/fake-path-1");
+        assertThat(output.getAll()).doesNotContain(id, "fake-code-1", "fake-state-1", "fake-path-1");
+    }
+
+    @Test
     void theLogHasNoTokensNorNames(CapturedOutput output) {
         String user = newUser();
         TestDevice device = device(user);

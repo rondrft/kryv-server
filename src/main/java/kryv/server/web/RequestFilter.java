@@ -42,8 +42,10 @@ class RequestFilter extends OncePerRequestFilter {
     private final RateLimiter limiter;
     private final Sessions sessions;
     private final Turns turns;
+    private final Connections connections;
 
-    RequestFilter(RateLimiter limiter, Sessions sessions, Turns turns) {
+    RequestFilter(RateLimiter limiter, Sessions sessions, Turns turns, Connections connections) {
+        this.connections = connections;
         this.limiter = limiter;
         this.sessions = sessions;
         this.turns = turns;
@@ -62,8 +64,11 @@ class RequestFilter extends OncePerRequestFilter {
         response.setHeader("X-Content-Type-Options", "nosniff");
         response.setHeader("X-Frame-Options", "DENY");
 
+        String address = request.getRemoteAddr();
+        Connections.Place place = null;
         try {
-            limiter.check(RateLimiter.Kind.ANY, request.getRemoteAddr());
+            place = connections.take(address);
+            limiter.check(RateLimiter.Kind.ANY, address);
             String path = request.getRequestURI();
             // The checks here look at the path as it is written, and the methods are found by what it means.
             if (path.indexOf('%') >= 0 || path.indexOf(';') >= 0) {
@@ -81,6 +86,10 @@ class RequestFilter extends OncePerRequestFilter {
             }
         } catch (ApiException e) {
             refuse(response, e);
+        } finally {
+            if (place != null) {
+                place.close();
+            }
         }
     }
 

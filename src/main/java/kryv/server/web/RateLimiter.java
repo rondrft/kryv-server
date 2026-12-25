@@ -28,6 +28,8 @@ public class RateLimiter {
         ANY(600),
         /** By device. */
         DEVICE(300),
+        /** By account, whatever the number of its devices. */
+        ACCOUNT(1200),
         /** By device. */
         PUSH(60),
         /** By device: replacing the wrapped keys, which is recorded each time. */
