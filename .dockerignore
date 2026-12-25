@@ -1,0 +1,7 @@
+# Only what the image needs, so that no secret of this folder can end up in it.
+*
+!.mvn/
+!mvnw
+!pom.xml
+
+!src/main/

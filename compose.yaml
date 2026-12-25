@@ -1,0 +1,56 @@
+# To try the server on this computer. The database lives in memory and disappears with `docker compose down -v`.
+# It is not a deployment: there is no TLS, and nobody else can connect.
+#
+#   docker compose up --build
+#
+# The password is created for each run and never leaves the containers.
+services:
+  password:
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    user: "0:0"
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes: ["secrets:/secrets"]
+    entrypoint: ["sh", "-c"]
+    # Both containers read it with their own user.
+    command: ["umask 022; head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \\n' > /secrets/KRYV_DB_PASSWORD"]
+
+  database:
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    depends_on:
+      password: {condition: service_completed_successfully}
+    environment:
+      POSTGRES_USER: kryv
+      POSTGRES_DB: kryv
+      POSTGRES_PASSWORD_FILE: /run/secrets/KRYV_DB_PASSWORD
+    tmpfs: ["/var/lib/postgresql"]
+    volumes: ["secrets:/run/secrets:ro"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "kryv", "-d", "kryv"]
+      interval: 2s
+      retries: 30
+
+  server:
+    build: .
+    depends_on:
+      database: {condition: service_healthy}
+    environment:
+      KRYV_PUBLIC_URL: http://localhost:8080
+      KRYV_DB_URL: jdbc:postgresql://database:5432/kryv
+      KRYV_DB_USER: kryv
+    volumes: ["secrets:/run/secrets:ro"]
+    ports: ["127.0.0.1:8080:8080"]
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    pids_limit: 512
+    stop_grace_period: 40s
+
+volumes:
+  # Not in memory: that one would be emptied when the first container ends, before the others read it.
+  # `docker compose down -v` deletes it.
+  secrets: {}

@@ -27,6 +27,9 @@ With a real database and the real GitHub:
 3. Copy `.env.example` to `.env` and fill it in.
 4. Run `./mvnw spring-boot:run`.
 
+With Docker, `docker compose up --build` starts the server with a throwaway database. Signing in with GitHub
+is off there: use the first way to try it with a client.
+
 For anything else than your computer, read [the deployment notes](docs/deployment.md).
 
 ## Check it
