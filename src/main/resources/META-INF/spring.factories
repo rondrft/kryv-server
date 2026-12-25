@@ -1,0 +1,2 @@
+org.springframework.context.ApplicationListener=kryv.server.Installation$Check
+org.springframework.boot.diagnostics.FailureAnalyzer=kryv.server.Installation$Analyzer

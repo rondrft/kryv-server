@@ -1,6 +1,7 @@
 package kryv.server;
 
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.time.Duration;
 import java.util.Map;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -25,19 +26,34 @@ public record Settings(
         if (!plans.containsKey("free") || !plans.containsKey("pro")) {
             throw new IllegalArgumentException("kryv.plans needs the plans free and pro");
         }
-        boolean isLocal = "localhost".equals(publicUrl.getHost()) || "127.0.0.1".equals(publicUrl.getHost());
-        boolean isHttp = "http".equals(publicUrl.getScheme());
-        boolean isOrigin = publicUrl.getRawPath().isEmpty()
-                && publicUrl.getRawQuery() == null
-                && publicUrl.getRawFragment() == null
-                && publicUrl.getRawUserInfo() == null;
-        String host = String.valueOf(publicUrl.getHost());
-        boolean isUsualPort = publicUrl.getPort() == (isHttp ? 80 : 443);
-        // Every signature has it, so it has to be written as the clients do.
-        isOrigin = isOrigin && !isUsualPort && host.chars().noneMatch(Character::isUpperCase);
-        if (!isOrigin || !("https".equals(publicUrl.getScheme()) || (isLocal && isHttp))) {
+        if (!isOrigin(publicUrl.toString())) {
             throw new IllegalArgumentException("kryv.public-url has to be an https origin without a path");
         }
+    }
+
+    /** Whether it is an https origin, or one of this computer, written as the clients sign it. */
+    static boolean isOrigin(String text) {
+        URI url;
+        try {
+            url = new URI(text);
+        } catch (URISyntaxException e) {
+            return false;
+        }
+        String host = url.getHost();
+        if (host == null || url.getRawPath() == null) {
+            return false;
+        }
+        boolean isLocal = "localhost".equals(host) || "127.0.0.1".equals(host);
+        boolean isHttp = "http".equals(url.getScheme());
+        boolean isBare = url.getRawPath().isEmpty()
+                && url.getRawQuery() == null
+                && url.getRawFragment() == null
+                && url.getRawUserInfo() == null;
+        boolean isUsualPort = url.getPort() == (isHttp ? 80 : 443);
+        return isBare
+                && !isUsualPort
+                && host.chars().noneMatch(Character::isUpperCase)
+                && ("https".equals(url.getScheme()) || (isLocal && isHttp));
     }
 
     /** The origin as the clients sign it. */

@@ -73,6 +73,7 @@ abstract class ServerTest {
 
     @DynamicPropertySource
     static void settings(DynamicPropertyRegistry registry) {
+        registry.add("KRYV_ENV_FILE", () -> "none");
         registry.add("server.port", () -> PORT);
         registry.add("kryv.public-url", () -> URL);
         registry.add("kryv.rate-limit-factor", () -> 1000);

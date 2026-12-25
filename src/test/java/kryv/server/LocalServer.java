@@ -26,6 +26,7 @@ public final class LocalServer {
         try (EmbeddedPostgres database = EmbeddedPostgres.builder().start();
                 SimulatedGitHub github = new SimulatedGitHub()) {
             Map<String, Object> settings = new HashMap<>();
+            settings.put("KRYV_ENV_FILE", "none");
             settings.put("server.port", port);
             settings.put("kryv.public-url", url);
             settings.put("kryv.rate-limit-factor", "1000");

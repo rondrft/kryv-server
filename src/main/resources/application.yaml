@@ -1,7 +1,10 @@
 spring:
   config:
-    # For running it by hand. The file is not in the repository.
-    import: optional:file:.env[.properties]
+    import:
+      # For running it by hand. The file is not in the repository.
+      - optional:file:${KRYV_ENV_FILE:.env}[.properties]
+      # Each file is a variable, as Docker and Kubernetes mount secrets. The environment wins.
+      - optional:configtree:${KRYV_SECRETS:/run/secrets}/
   application:
     name: kryv-server
   main:
@@ -13,8 +16,24 @@ spring:
     hikari:
       maximum-pool-size: ${KRYV_DB_CONNECTIONS:20}
       connection-timeout: 10000
+      data-source-properties:
+        # Otherwise an error has the values of the row, and errors go to the log.
+        logServerErrorDetail: false
+        # A connection to a database that is gone ends some time, instead of never.
+        tcpKeepAlive: true
+        socketTimeout: 60
       # Nothing should wait this long, so it is better to fail than to keep the connection.
       connection-init-sql: SET lock_timeout = '10s'
+  flyway:
+    # The database may still be starting.
+    connect-retries: 10
+    connect-retries-interval: 3s
+    # Also refuses the tables of a newer version, which this one could damage.
+    ignore-migration-patterns: ""
+    clean-disabled: true
+  lifecycle:
+    # What is being answered when the server stops has this long to end.
+    timeout-per-shutdown-phase: 30s
   web:
     resources:
       add-mappings: false
@@ -47,12 +66,24 @@ server:
     max-http-form-post-size: 16KB
     max-swallow-size: 4MB
     connection-timeout: 10s
+    keep-alive-timeout: 30s
+    max-keep-alive-requests: 200
+    # Whoever is over it waits, and the ones that wait have a limit too.
+    max-connections: ${KRYV_CONNECTIONS:2000}
+    accept-count: 100
+    max-parameter-count: 50
   max-http-request-header-size: 8KB
 logging:
+  structured:
+    format:
+      # One line of JSON for each event. Empty for text, to read it by hand.
+      console: ${KRYV_LOG_FORMAT:}
   level:
     root: INFO
     # Both can write parameters, which here are tokens, at more detailed levels.
     org.springframework.web: INFO
+    # Writes the path of whatever does not exist, which anybody chooses and which can have an id.
+    org.springframework.web.servlet.PageNotFound: ERROR
     org.springframework.jdbc: INFO
     # Writes whole requests at its most detailed level.
     org.apache.coyote: INFO
