@@ -7,6 +7,7 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
+import org.springframework.boot.flyway.autoconfigure.FlywayMigrationStrategy;
 import org.springframework.context.annotation.Bean;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
@@ -25,6 +26,21 @@ public class KryvServer {
             if ("https".equals(settings.publicUrl().getScheme()) && "none".equals(strategy)) {
                 LoggerFactory.getLogger(KryvServer.class)
                         .warn("Every request will seem to come from the proxy: set KRYV_FORWARD_HEADERS=native");
+            }
+        };
+    }
+
+    /**
+     * Changes the tables when the server starts, or only checks that they are the ones of this version, for
+     * an installation whose server may not change them. A failure stops the start before any request.
+     */
+    @Bean
+    FlywayMigrationStrategy migrations(@Value("${KRYV_MIGRATE:auto}") String mode) {
+        return flyway -> {
+            if ("check".equals(mode)) {
+                flyway.validate();
+            } else {
+                flyway.migrate();
             }
         };
     }
