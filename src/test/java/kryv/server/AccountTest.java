@@ -20,7 +20,7 @@ class AccountTest extends ServerTest {
         assertThat(second.call("GET", "/v1/account").status()).isEqualTo(200);
         assertThat(first.call("DELETE", "/v1/devices/" + second.id).status()).isEqualTo(204);
         assertError(second.call("GET", "/v1/account"), 401, "revoked");
-        assertError(second.call("GET", "/v1/sync/pull?after=0"), 401, "revoked");
+        assertError(second.call("GET", "/v1/sync/pull?generation=1&after=0"), 401, "revoked");
         assertError(second.renew(), 401, "revoked");
         // Its key does not come back, not even with a new sign-in.
         assertError(second.exchange(second.approve(second.reachConfirmation(user)), null), 409, "device_key");
@@ -95,7 +95,7 @@ class AccountTest extends ServerTest {
         TestDevice device = device(newUser());
         String project = TestDevice.recordId();
         assertThat(device.push(List.of(TestDevice.change(project, project, 0))).status()).isEqualTo(200);
-        assertThat(device.call("PUT", "/v1/keys", Map.of("base", 0, "contents", "AAAA")).status()).isEqualTo(200);
+        assertThat(device.call("PUT", "/v1/keys", Map.of("base", 0, "generation", 1, "contents", "AAAA")).status()).isEqualTo(200);
         assertThat(device.call("POST", "/v1/recovery-codes").status()).isEqualTo(200);
         assertThat(device.call("DELETE", "/v1/account").status()).isEqualTo(204);
         assertError(device.call("GET", "/v1/account"), 401, "session");
@@ -142,13 +142,13 @@ class AccountTest extends ServerTest {
         TestDevice other = device(user);
         assertError(device.call("GET", "/v1/keys"), 404, "not_found");
         String first = Secrets.encode(Secrets.random(200));
-        assertThat(device.call("PUT", "/v1/keys", Map.of("base", 0, "contents", first)).status()).isEqualTo(200);
-        TestDevice.Answer late = other.call("PUT", "/v1/keys", Map.of("base", 0, "contents", "AAAA"));
+        assertThat(device.call("PUT", "/v1/keys", Map.of("base", 0, "generation", 1, "contents", first)).status()).isEqualTo(200);
+        TestDevice.Answer late = other.call("PUT", "/v1/keys", Map.of("base", 0, "generation", 1, "contents", "AAAA"));
         assertError(late, 409, "conflict");
         assertThat(late.json().path("version").asInt()).isEqualTo(1);
         assertThat(other.call("GET", "/v1/keys").json().path("contents").asString()).isEqualTo(first);
         String large = Secrets.encode(Secrets.random(1025));
-        assertError(device.call("PUT", "/v1/keys", Map.of("base", 1, "contents", large)), 400, "invalid");
+        assertError(device.call("PUT", "/v1/keys", Map.of("base", 1, "generation", 1, "contents", large)), 400, "invalid");
         assertError(device(newUser()).call("GET", "/v1/keys"), 404, "not_found");
     }
 }

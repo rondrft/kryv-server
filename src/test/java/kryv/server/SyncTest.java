@@ -80,6 +80,7 @@ class SyncTest extends ServerTest {
         List<Callable<Integer>> pushes = new ArrayList<>();
         for (int i = 0; i < 6; i++) {
             pushes.add(() -> device.call("POST", "/v1/sync/push", Map.of(
+                    "generation", 1,
                     "previous", Secrets.encode(head),
                     "link", contents(),
                     "code", Secrets.encode(Secrets.random(32)),
@@ -196,8 +197,8 @@ class SyncTest extends ServerTest {
         assertError(device.call("POST", "/v1/sync/push", huge), 413, "too_large");
         assertError(device.call("PUT", "/v1/keys", Map.of("contents", "A".repeat(17 * 1024))), 413, "too_large");
         assertError(device.call("POST", "/v1/sync/push", List.of(1, 2)), 400, "invalid");
-        assertError(device.call("GET", "/v1/sync/pull?after=-1"), 400, "invalid");
-        assertError(device.call("GET", "/v1/sync/pull?after=x"), 400, "invalid");
+        assertError(device.call("GET", "/v1/sync/pull?generation=1&after=-1"), 400, "invalid");
+        assertError(device.call("GET", "/v1/sync/pull?generation=1&after=x"), 400, "invalid");
         assertError(device.call("GET", "/v1/sync/pull"), 400, "invalid");
     }
 
@@ -273,6 +274,7 @@ class SyncTest extends ServerTest {
         String project = recordId();
         TestDevice device = withProject(newUser(), project);
         TestDevice.Answer refused = device.call("POST", "/v1/sync/push", Map.of(
+                    "generation", 1,
                 "previous", Secrets.encode(device.head),
                 "link", Secrets.encode(Secrets.random(400)),
                 "code", Secrets.encode(Secrets.random(32)),

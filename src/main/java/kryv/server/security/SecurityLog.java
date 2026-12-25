@@ -25,6 +25,7 @@ public class SecurityLog {
         BAD_SIGNATURE,
         REPLAY,
         KEYS_REPLACED,
+        KEY_ROTATED,
         PASSKEY_ADDED,
         PASSKEY_REMOVED,
         PASSKEY_CLONED,

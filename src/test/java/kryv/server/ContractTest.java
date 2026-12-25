@@ -158,7 +158,7 @@ class ContractTest extends ServerTest {
         TestDevice device = device(user);
         device.call("POST", "/v1/sync/push", Map.of("wrong", device.access));
         device.renew();
-        device.call("GET", "/v1/sync/pull?after=no");
+        device.call("GET", "/v1/sync/pull?generation=1&after=no");
         assertThat(output.getAll())
                 .doesNotContain(device.access, device.refresh, device.verifier, user.split(":")[1])
                 .doesNotContain(SimulatedGitHub.CLIENT_SECRET);

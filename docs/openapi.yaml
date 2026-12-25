@@ -34,6 +34,7 @@ info:
     | 404 | `provider` | The provider does not exist or is not configured. |
     | 408 | `slow` | The body took more than a minute to arrive. |
     | 409 | `conflict` | Something changed before. `records` or `version` says what. |
+    | 409 | `rotated` | The vault key is another one. `generation` has the current number. |
     | 409 | `chain` | There are changes that the device has not seen. |
     | 409 | `device_key` | The key was already used and cannot be registered. |
     | 409 | `last_way_in` | It would leave the account without enough ways to sign in. |
@@ -397,6 +398,7 @@ paths:
                 type: object
                 properties:
                   version: {type: integer}
+                  generation: {type: integer, description: "Counts the vault keys that the account has had, from 1."}
                   contents: {type: string, description: "Up to 1 KiB that the server does not understand."}
         "404": {$ref: "#/components/responses/Error"}
     put:
@@ -407,9 +409,10 @@ paths:
           application/json:
             schema:
               type: object
-              required: [base, contents]
+              required: [base, generation, contents]
               properties:
                 base: {type: integer, description: "Version that it replaces, or 0 for the first one."}
+                generation: {type: integer, description: "The one of the vault key that is wrapped, so that nobody puts back a previous one."}
                 contents: {type: string}
       responses:
         "200": {description: "The new version."}
@@ -422,33 +425,87 @@ paths:
         Up to 500 records of 256 KiB, and 3 MiB in all. The first record of a project is the project
         itself, with the same `id` and `project`. The new head of the chain is
         `SHA-256(link || code)`, and the first `previous` is 32 zero bytes.
+      requestBody: {$ref: "#/components/requestBodies/Push"}
+      responses:
+        "200": {$ref: "#/components/responses/Head"}
+        "402": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /v1/sync/rotation:
+    post:
+      tags: [sync]
+      summary: Starts changing the vault key
+      description: |
+        Needs a recent sign-in. The device then sends everything again, encrypted with the new key, as the
+        next generation. Nobody else sees it until it ends, and until then the current one goes on working.
+        Starting again forgets what was sent before, and one that does not end in a day is forgotten too.
       requestBody:
         content:
           application/json:
             schema:
               type: object
-              additionalProperties: false
-              required: [previous, link, code, records]
+              required: [generation]
               properties:
-                previous: {$ref: "#/components/schemas/Bytes32", description: "Head of the chain that the device knows."}
-                link: {type: string, description: "What this push has. Only the clients understand it."}
-                code: {$ref: "#/components/schemas/Bytes32", description: "Authentication code of the link."}
-                records:
-                  type: array
-                  minItems: 1
-                  maxItems: 500
-                  items: {$ref: "#/components/schemas/Change"}
+                generation: {type: integer, description: "The current one."}
       responses:
         "200":
-          description: The new end of the chain.
+          description: Where to send the next generation, and its number.
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  seq: {type: integer}
-                  head: {$ref: "#/components/schemas/Bytes32"}
+                  rotation: {$ref: "#/components/schemas/Bytes16"}
+                  generation: {type: integer}
+        "403": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /v1/sync/rotation/{id}/push:
+    post:
+      tags: [sync]
+      summary: Sends part of the next generation
+      description: As `/v1/sync/push`, on a chain of its own that starts with 32 zero bytes.
+      parameters:
+        - {name: id, in: path, required: true, schema: {$ref: "#/components/schemas/Bytes16"}}
+      requestBody: {$ref: "#/components/requestBodies/Push"}
+      responses:
+        "200": {$ref: "#/components/responses/Head"}
         "402": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /v1/sync/rotation/commit:
+    post:
+      tags: [sync]
+      summary: Ends the change of the vault key
+      description: |
+        Replaces the contents, the chain and the wrapped key together, and deletes the previous ones. It
+        does nothing if somebody sent something for the current generation after `replaced`, or if the
+        wrapped key is not the version `base` any more.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rotation, replaced, head, keys]
+              properties:
+                rotation: {$ref: "#/components/schemas/Bytes16"}
+                replaced: {$ref: "#/components/schemas/Bytes32", description: "Head of the current chain that the device has."}
+                head: {$ref: "#/components/schemas/Bytes32", description: "Head of the new chain."}
+                keys:
+                  type: object
+                  required: [base, contents]
+                  properties:
+                    base: {type: integer}
+                    contents: {type: string}
+      responses:
+        "200":
+          description: The new generation, and the version of its wrapped key.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  generation: {type: integer}
+                  version: {type: integer}
+        "404": {$ref: "#/components/responses/Error"}
         "409": {$ref: "#/components/responses/Error"}
   /v1/sync/pull:
     get:
@@ -458,6 +515,7 @@ paths:
         A record comes only with its last change. A link can name records that are not in the page,
         because they changed later, or because their contents were removed.
       parameters:
+        - {name: generation, in: query, required: true, description: "The one of the vault key that the device has.", schema: {type: integer, minimum: 1}}
         - {name: after, in: query, required: true, description: "Number of the last link that the device has.", schema: {type: integer, minimum: 0}}
       responses:
         "200":
@@ -495,6 +553,23 @@ components:
   parameters:
     Id: {name: id, in: path, required: true, schema: {type: string, format: uuid}}
   requestBodies:
+    Push:
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [generation, previous, link, code, records]
+            properties:
+              generation: {type: integer, description: "The one of the vault key that encrypts it."}
+              previous: {$ref: "#/components/schemas/Bytes32", description: "Head of the chain that the device knows."}
+              link: {type: string, description: "What this push has. Only the clients understand it."}
+              code: {$ref: "#/components/schemas/Bytes32", description: "Authentication code of the link."}
+              records:
+                type: array
+                minItems: 1
+                maxItems: 500
+                items: {$ref: "#/components/schemas/Change"}
     Name:
       content:
         application/json:
@@ -504,6 +579,15 @@ components:
             properties:
               name: {$ref: "#/components/schemas/Name"}
   responses:
+    Head:
+      description: The new end of the chain.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              seq: {type: integer}
+              head: {$ref: "#/components/schemas/Bytes32"}
     Error:
       description: See the table of errors.
       content:

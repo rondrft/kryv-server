@@ -26,6 +26,10 @@ class MigrationTest {
                     .update();
             Flyway.configure().dataSource(source).load().migrate();
             assertThat(db.sql("SELECT link_bytes FROM account").query(Long.class).single()).isEqualTo(2 + 128);
+            assertThat(db.sql("SELECT l.generation = a.generation FROM link l JOIN account a ON a.id = l.account_id")
+                            .query(Boolean.class)
+                            .single())
+                    .isTrue();
             assertThat(db.sql("SELECT count(*) FROM login").query(Long.class).single()).isZero();
         }
     }

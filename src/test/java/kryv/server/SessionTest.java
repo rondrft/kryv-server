@@ -44,10 +44,10 @@ class SessionTest extends ServerTest {
     void aSignatureCoversTheWholeRequest() {
         TestDevice device = device(newUser());
         byte[] none = new byte[0];
-        TestDevice.Signed request = device.prepare("GET", "/v1/sync/pull?after=0", null).sign();
-        assertError(request.send("GET", "/v1/sync/pull?after=1", none), 401, "session");
+        TestDevice.Signed request = device.prepare("GET", "/v1/sync/pull?generation=1&after=0", null).sign();
+        assertError(request.send("GET", "/v1/sync/pull?generation=1&after=1", none), 401, "session");
         assertError(request.send("GET", "/v1/account", none), 401, "session");
-        assertError(request.send("GET", "/v1/sync/pull?after=0", "x".getBytes(StandardCharsets.UTF_8)), 401, "session");
+        assertError(request.send("GET", "/v1/sync/pull?generation=1&after=0", "x".getBytes(StandardCharsets.UTF_8)), 401, "session");
         TestDevice.Signed elsewhere = device.prepare("GET", "/v1/account", null);
         elsewhere.origin = "https://other.example";
         assertError(elsewhere.sign().send(), 401, "session");

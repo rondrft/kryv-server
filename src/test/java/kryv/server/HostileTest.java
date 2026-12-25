@@ -116,7 +116,7 @@ class HostileTest extends ServerTest {
                 Socket two = drip(thief.access)) {
             assertThat(new String(one.getInputStream().readNBytes(12), StandardCharsets.US_ASCII))
                     .isEqualTo("HTTP/1.1 401");
-            assertThat(owner.call("GET", "/v1/sync/pull?after=0").status()).isEqualTo(200);
+            assertThat(owner.call("GET", "/v1/sync/pull?generation=1&after=0").status()).isEqualTo(200);
         }
         String old = owner.access;
         pass(Duration.ofHours(1));
@@ -132,14 +132,14 @@ class HostileTest extends ServerTest {
         try (Socket one = drip(owner.access);
                 Socket two = drip(owner.access)) {
             Thread.sleep(500);
-            assertThat(owner.call("GET", "/v1/sync/pull?after=0").status()).isEqualTo(200);
+            assertThat(owner.call("GET", "/v1/sync/pull?generation=1&after=0").status()).isEqualTo(200);
         }
     }
 
     @Test
     void anotherWayToWriteAPathIsNotAPath() {
         TestDevice device = device(newUser());
-        for (String path : List.of("/v1/%73ync/pull?after=0", "/v1/sync;a/pull?after=0", "/v1/account;a=b")) {
+        for (String path : List.of("/v1/%73ync/pull?generation=1&after=0", "/v1/sync;a/pull?generation=1&after=0", "/v1/account;a=b")) {
             assertError(device.call("GET", path), 404, "not_found");
         }
     }
@@ -314,6 +314,7 @@ class HostileTest extends ServerTest {
                                 "POST",
                                 "/v1/sync/push",
                                 Map.of(
+                                        "generation", 1,
                                         "previous", Secrets.encode(device.head),
                                         "link", Secrets.encode(link),
                                         "code", Secrets.encode(Secrets.random(32)),

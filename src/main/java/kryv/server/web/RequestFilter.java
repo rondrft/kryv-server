@@ -77,7 +77,7 @@ class RequestFilter extends OncePerRequestFilter {
             if (path.startsWith("/v1/sync/")) {
                 Turns.Turn turn = turns.take(account(request));
                 try {
-                    read(request, response, chain, "/v1/sync/push".equals(path) ? PUSH : SMALL);
+                    read(request, response, chain, path.endsWith("/push") ? PUSH : SMALL);
                 } finally {
                     turn.close();
                 }

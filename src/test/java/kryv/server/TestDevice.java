@@ -54,6 +54,7 @@ final class TestDevice {
     String refresh;
     String id;
     String account;
+    long generation = 1;
     long seq;
     byte[] head = new byte[32];
 
@@ -271,9 +272,14 @@ final class TestDevice {
     }
 
     Answer push(List<Map<String, Object>> changes) {
+        return push("/v1/sync/push", changes);
+    }
+
+    Answer push(String path, List<Map<String, Object>> changes) {
         byte[] link = Secrets.random(100);
         byte[] code = Secrets.random(32);
-        Answer answer = call("POST", "/v1/sync/push", Map.of(
+        Answer answer = call("POST", path, Map.of(
+                "generation", generation,
                 "previous", Secrets.encode(head),
                 "link", Secrets.encode(link),
                 "code", Secrets.encode(code),
@@ -287,7 +293,7 @@ final class TestDevice {
     }
 
     JsonNode pull(long after) {
-        Answer answer = call("GET", "/v1/sync/pull?after=" + after);
+        Answer answer = call("GET", "/v1/sync/pull?generation=" + generation + "&after=" + after);
         assertThat(answer.status()).as(answer.body()).isEqualTo(200);
         return answer.json();
     }

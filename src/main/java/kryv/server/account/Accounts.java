@@ -3,6 +3,7 @@ package kryv.server.account;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import kryv.server.Settings;
@@ -142,17 +143,49 @@ public class Accounts {
      * project makes no room. Links and empty rows are never deleted, so they count too.
      */
     public Usage usage(UUID account) {
-        return db.sql("""
-                SELECT (SELECT count(DISTINCT project_id) FROM record
-                        WHERE account_id = a.id AND NOT is_deleted AND NOT is_history AND payload IS NOT NULL) AS projects,
-                       (SELECT count(*) FROM device WHERE account_id = a.id AND revoked_at IS NULL) AS devices,
-                       (SELECT count(*) FROM record WHERE account_id = a.id) AS records,
-                       (SELECT coalesce(sum(octet_length(payload)), 0) FROM record WHERE account_id = a.id) + a.link_bytes AS bytes
-                FROM account a WHERE a.id = ?""")
+        var current = db.sql("SELECT generation, link_bytes FROM account WHERE id = ?")
                 .param(account)
+                .query((row, number) -> Map.entry(row.getLong("generation"), row.getLong("link_bytes")))
+                .single();
+        return usage(account, current.getKey(), current.getValue());
+    }
+
+    /** What one generation of an account keeps. */
+    public Usage usage(UUID account, long generation, long linkBytes) {
+        return db.sql("""
+                WITH kept AS (SELECT * FROM record WHERE account_id = ? AND generation = ?)
+                SELECT (SELECT count(DISTINCT project_id) FROM kept
+                        WHERE NOT is_deleted AND NOT is_history AND payload IS NOT NULL) AS projects,
+                       (SELECT count(*) FROM device WHERE account_id = ? AND revoked_at IS NULL) AS devices,
+                       (SELECT count(*) FROM kept) AS records,
+                       (SELECT coalesce(sum(octet_length(payload)), 0) FROM kept) + ? AS bytes""")
+                .params(account, generation, account, linkBytes)
                 .query((row, number) -> new Usage(
                         row.getLong("projects"), row.getLong("devices"), row.getLong("records"), row.getLong("bytes")))
                 .single();
+    }
+
+    /** Whoever asks for another one does not have the current vault key, or is about to undo its change. */
+    public void requireGeneration(UUID account, long generation) {
+        long current = db.sql("SELECT generation FROM account WHERE id = ?")
+                .param(account)
+                .query(Long.class)
+                .single();
+        if (current != generation) {
+            throw new ApiException(HttpStatus.CONFLICT, "rotated", Map.of("generation", current));
+        }
+    }
+
+    /** Forgets a change of the vault key that did not end, with what it had sent. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void discardRotation(UUID account) {
+        for (String table : List.of("record", "link")) {
+            db.sql("DELETE FROM " + table + " t USING account a "
+                            + "WHERE a.id = ? AND t.account_id = a.id AND t.generation > a.generation")
+                    .param(account)
+                    .update();
+        }
+        db.sql("DELETE FROM rotation WHERE account_id = ?").param(account).update();
     }
 
     /** Deletes an account with everything that has its id, also in the log. */
