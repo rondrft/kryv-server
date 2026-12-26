@@ -3,7 +3,7 @@
 #
 #   docker compose up --build
 #
-# The password is created for each run and never leaves the containers.
+# The password is created the first time and never leaves the containers.
 services:
   password:
     image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
@@ -15,7 +15,7 @@ services:
     volumes: ["secrets:/secrets"]
     entrypoint: ["sh", "-c"]
     # Both containers read it with their own user.
-    command: ["umask 022; head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \\n' > /secrets/KRYV_DB_PASSWORD"]
+    command: ["umask 022; [ -s /secrets/KRYV_DB_PASSWORD ] || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \\n' > /secrets/KRYV_DB_PASSWORD"]
 
   database:
     image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5

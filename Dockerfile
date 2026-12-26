@@ -24,6 +24,6 @@ ENV KRYV_BIND=0.0.0.0 KRYV_LOG_FORMAT=logstash KRYV_ENV_FILE=none
 EXPOSE 8080
 # Everything it writes goes to /tmp, which is the only folder that has to accept it.
 HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=3 \
-    CMD ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health/ready"]
+    CMD wget -q -O /dev/null "http://127.0.0.1:${KRYV_PORT:-8080}/health/ready"
 ENTRYPOINT ["java", "-XX:MaxRAMPercentage=70", "-XX:+ExitOnOutOfMemoryError", "-Djava.io.tmpdir=/tmp", \
     "org.springframework.boot.loader.launch.JarLauncher"]

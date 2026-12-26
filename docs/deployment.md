@@ -28,7 +28,8 @@ variable. This is how Docker and Kubernetes mount secrets, and it keeps them out
 the environment of the process. If both exist, the environment wins.
 
 **Mistakes.** The server checks its settings before anything else and does not start if something is wrong. It
-names every variable at once and never shows a value.
+names every variable at once and never shows a value. None of these variables can have `${` in it, because it
+would be taken for the name of another one.
 
 ## Image
 

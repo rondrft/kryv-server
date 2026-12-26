@@ -9,6 +9,8 @@ import org.springframework.boot.context.event.ApplicationEnvironmentPreparedEven
 import org.springframework.boot.diagnostics.AbstractFailureAnalyzer;
 import org.springframework.boot.diagnostics.FailureAnalysis;
 import org.springframework.context.ApplicationListener;
+import org.springframework.core.env.ConfigurableEnvironment;
+import org.springframework.core.env.PropertySource;
 
 /**
  * Checks what the installation configures before anything starts, and names every variable that is wrong at
@@ -25,7 +27,15 @@ public final class Installation {
         List<String> found = new ArrayList<>();
         UnaryOperator<String> read = name -> {
             String value = variables.apply(name);
-            return value == null ? "" : value.strip();
+            if (value == null) {
+                return "";
+            }
+            // It would be taken for the name of another variable, and the error would show all of it.
+            String problem = name + " cannot have ${ in it";
+            if (value.contains("${") && !found.contains(problem)) {
+                found.add(problem);
+            }
+            return value.strip();
         };
         String url = read.apply("KRYV_PUBLIC_URL");
         boolean isPublic = !url.isEmpty() && !isLocal(url);
@@ -97,11 +107,22 @@ public final class Installation {
     public static final class Check implements ApplicationListener<ApplicationEnvironmentPreparedEvent> {
         @Override
         public void onApplicationEvent(ApplicationEnvironmentPreparedEvent event) {
-            List<String> problems = problems(event.getEnvironment()::getProperty);
+            List<String> problems = problems(name -> written(event.getEnvironment(), name));
             if (!problems.isEmpty()) {
                 throw new Wrong(problems);
             }
         }
+    }
+
+    /** The value as it is, because looking for other variables inside can fail with an error that shows it. */
+    private static String written(ConfigurableEnvironment environment, String name) {
+        for (PropertySource<?> source : environment.getPropertySources()) {
+            Object value = source.getProperty(name);
+            if (value != null) {
+                return value.toString();
+            }
+        }
+        return null;
     }
 
     /** The server cannot start like this. */

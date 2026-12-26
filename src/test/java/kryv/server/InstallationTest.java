@@ -87,4 +87,17 @@ class InstallationTest {
                 .hasMessageContaining("KRYV_GITHUB_CLIENT_ID is missing")
                 .hasMessageNotContaining("fake-secret-1");
     }
+
+    @Test
+    void aSecretThatLooksLikeAVariableIsNotShown(@TempDir Path folder) throws IOException {
+        Files.writeString(folder.resolve("KRYV_DB_PASSWORD"), "fake-secret-1${missing}\n");
+        SpringApplication application = new SpringApplication(KryvServer.class);
+        String secrets = "--KRYV_SECRETS=" + folder.toString().replace('\\', '/');
+        String url = "--KRYV_PUBLIC_URL=https://sync.example.com";
+        assertThatThrownBy(() -> application.run(secrets, url, "--KRYV_ENV_FILE=none").close())
+                .isInstanceOf(Installation.Wrong.class)
+                .hasMessageContaining("KRYV_DB_PASSWORD cannot have ${ in it")
+                .hasMessageNotContaining("fake-secret-1")
+                .hasNoCause();
+    }
 }
