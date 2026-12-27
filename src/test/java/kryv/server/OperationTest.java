@@ -9,10 +9,11 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.time.Instant;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.List;
 import kryv.server.security.Secrets;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
@@ -24,6 +25,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.scheduling.TaskScheduler;
 
 /** Starting, stopping and losing the database, each with a server and a database of its own. */
 @ExtendWith(OutputCaptureExtension.class)
@@ -77,8 +79,26 @@ class OperationTest {
             assertThat(status("/health/ready")).isEqualTo(200);
             database.close();
             Thread.sleep(2100);
+            long start = System.nanoTime();
             assertThat(status("/health/ready")).isEqualTo(503);
+            // The image gives up after 5 seconds, as whatever balances the load does.
+            assertThat(System.nanoTime() - start).isLessThan(TimeUnit.SECONDS.toNanos(5));
             assertThat(status("/health/live")).isEqualTo(200);
+        }
+    }
+
+    @Test
+    void aScheduledTaskThatFailsSaysOnlyWhichErrorItWas(CapturedOutput output) throws Exception {
+        try (var server = server()) {
+            Runnable task = () -> {
+                throw new IllegalStateException("fake-value");
+            };
+            server.getBean(TaskScheduler.class).schedule(task, Instant.now());
+            String line = "A scheduled task failed: java.lang.IllegalStateException";
+            for (int at = 0; at < 50 && !output.getAll().contains(line); at++) {
+                Thread.sleep(100);
+            }
+            assertThat(output.getAll()).contains(line).doesNotContain("fake-value");
         }
     }
 

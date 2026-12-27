@@ -29,7 +29,6 @@ spring:
     url: ${spring.datasource.url}
     user: ${spring.datasource.username}
     password: ${spring.datasource.password}
-    init-sqls: SET lock_timeout = '10s'
     # The database may still be starting.
     connect-retries: 10
     connect-retries-interval: 3s

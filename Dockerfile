@@ -8,7 +8,13 @@ COPY src/main/ src/main/
 RUN sh mvnw -B -ntp -Dmaven.test.skip=true -Dspotbugs.skip=true package \
     && java -Djarmode=tools -jar target/kryv-server-*.jar extract --layers --launcher --destination layers
 
-FROM eclipse-temurin:21-jre-alpine@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70
+FROM eclipse-temurin:21-jre-alpine@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70 AS java
+
+# Only Java is copied from the one above. It is made less often than this one, and has programs that the server
+# never uses, so it is the one that collects known vulnerabilities.
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+COPY --from=java /opt/java/openjdk/ /opt/java/
+ENV PATH=/opt/java/bin:/usr/sbin:/usr/bin:/sbin:/bin
 RUN addgroup -S -g 10001 kryv && adduser -S -D -H -u 10001 -G kryv kryv
 WORKDIR /app
 COPY --from=build /build/layers/dependencies/ ./

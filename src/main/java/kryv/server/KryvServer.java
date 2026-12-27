@@ -8,6 +8,7 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 import org.springframework.boot.flyway.autoconfigure.FlywayMigrationStrategy;
+import org.springframework.boot.task.SimpleAsyncTaskSchedulerCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
@@ -17,6 +18,13 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 public class KryvServer {
     public static void main(String[] args) {
         SpringApplication.run(KryvServer.class, args);
+    }
+
+    /** The usual one writes the whole error, which can have values of a row. The task runs again later. */
+    @Bean
+    SimpleAsyncTaskSchedulerCustomizer taskErrors() {
+        return scheduler -> scheduler.setErrorHandler(error -> LoggerFactory.getLogger(KryvServer.class)
+                .error("A scheduled task failed: {}", error.getClass().getName()));
     }
 
     /** Behind a proxy, everybody would have its address, so one person could use up the limits of all. */

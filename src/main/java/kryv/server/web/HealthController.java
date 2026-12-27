@@ -2,6 +2,10 @@ package kryv.server.web;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
@@ -23,6 +27,9 @@ import org.springframework.web.bind.annotation.RestController;
 class HealthController {
     /** How long an answer about the database is valid, so that asking many times costs nothing. */
     private static final Duration FRESH = Duration.ofSeconds(2);
+
+    /** Longer than a database that works needs, and shorter than what whoever asks waits. */
+    private static final Duration PATIENCE = Duration.ofSeconds(3);
 
     private record Seen(boolean isReady, long at) {}
 
@@ -64,15 +71,30 @@ class HealthController {
         if (isFresh || !isAsking.compareAndSet(false, true)) {
             return seen != null && seen.isReady();
         }
+        // A connection to a database that is gone is waited for longer than this.
+        CompletableFuture<Boolean> answer = new CompletableFuture<>();
+        Thread.startVirtualThread(() -> answer.complete(ask()));
         try {
-            boolean isReady = Integer.valueOf(1).equals(db.queryForObject("SELECT 1", Integer.class));
-            last.set(new Seen(isReady, System.nanoTime()));
-            return isReady;
-        } catch (DataAccessException | CannotCreateTransactionException e) {
+            return answer.get(PATIENCE.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException | ExecutionException e) {
             last.set(new Seen(false, System.nanoTime()));
             return false;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    private boolean ask() {
+        boolean isReady = false;
+        try {
+            isReady = Integer.valueOf(1).equals(db.queryForObject("SELECT 1", Integer.class));
+        } catch (DataAccessException | CannotCreateTransactionException e) {
+            // It is not ready, and Hikari writes why.
         } finally {
+            last.set(new Seen(isReady, System.nanoTime()));
             isAsking.set(false);
         }
+        return isReady;
     }
 }

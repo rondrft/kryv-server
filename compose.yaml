@@ -10,6 +10,8 @@ services:
     user: "0:0"
     network_mode: none
     read_only: true
+    # The image asks for a volume here, which would stay after `docker compose down`.
+    tmpfs: ["/var/lib/postgresql"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     volumes: ["secrets:/secrets"]
