@@ -45,6 +45,11 @@ class InstallationTest {
         "KRYV_DB_USER, ''",
         "KRYV_DB_PASSWORD, ''",
         "KRYV_GITHUB_CLIENT_ID, fake-id",
+        "KRYV_DB_URL, jdbc:postgresql:kryv",
+        "KRYV_DB_URL, jdbc:postgresql://kryv:fake-secret@db.example.com/kryv",
+        "KRYV_BIND, ''",
+        "KRYV_BIND, ' '",
+        "KRYV_FORWARD_HEADERS, ''",
         "KRYV_PORT, 0",
         "KRYV_PORT, 99999999999999",
         "KRYV_DB_CONNECTIONS, many",
@@ -55,6 +60,7 @@ class InstallationTest {
     void eachMistakeIsNamed(String name, String value) {
         List<String> problems = with(name, value);
         assertThat(problems).isNotEmpty();
+        assertThat(problems).noneMatch(problem -> problem.contains("fake-secret"));
         assertThat(String.join("\n", problems)).contains(name.replace("_ID", ""));
     }
 

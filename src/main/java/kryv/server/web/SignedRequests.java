@@ -1,5 +1,6 @@
 package kryv.server.web;
 
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.time.Clock;
@@ -61,6 +62,10 @@ class SignedRequests implements HandlerInterceptor, HandlerMethodArgumentResolve
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
+        if (request.getDispatcherType() == DispatcherType.ERROR) {
+            // Something failed outside the methods. The status is already there, and nobody has to know more.
+            return false;
+        }
         if (!(handler instanceof HandlerMethod method)) {
             // Errors of these handlers do not reach the one that hides the details.
             response.setStatus(HttpStatus.NOT_FOUND.value());

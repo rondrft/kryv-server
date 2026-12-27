@@ -12,6 +12,8 @@ import java.net.http.HttpResponse.BodyHandlers;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.List;
+import kryv.server.security.Secrets;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -80,6 +82,27 @@ class OperationTest {
         }
     }
 
+    /** A client that is told that its session ended forgets it, and the user has to sign in again. */
+    @Test
+    void losingTheDatabaseDoesNotEndSessions() throws Exception {
+        try (var server = server();
+                HttpClient http = HttpClient.newHttpClient()) {
+            assertThat(server.isActive()).isTrue();
+            database.close();
+            for (String path : List.of("/v1/sync/pull?generation=1&after=0", "/v1/keys")) {
+                HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                        .header("Authorization", "Bearer " + Secrets.encode(new byte[32]))
+                        .header("Kryv-Time", "1700000000000")
+                        .header("Kryv-Nonce", Secrets.encode(new byte[16]))
+                        .header("Kryv-Signature", Secrets.encode(new byte[64]))
+                        .build();
+                var response = http.send(request, BodyHandlers.ofString());
+                assertThat(response.statusCode()).as(path).isEqualTo(500);
+                assertThat(response.body()).isEqualTo("{\"error\":\"internal\"}");
+            }
+        }
+    }
+
     @Test
     void whatIsBeingAnsweredEndsBeforeTheServerDoes() throws Exception {
         var server = server();
@@ -112,6 +135,8 @@ class OperationTest {
     @Test
     void checkingNeverChangesTheTables() {
         assertThatThrownBy(() -> server("--KRYV_MIGRATE=check").close()).hasStackTraceContaining("not applied");
+        assertThatThrownBy(() -> server("--KRYV_MIGRATE=check ").close()).hasStackTraceContaining("not applied");
+        assertThatThrownBy(() -> server("--KRYV_MIGRATE=").close()).isInstanceOf(Installation.Wrong.class);
         JdbcClient db = JdbcClient.create(database.getPostgresDatabase());
         assertThat(db.sql("SELECT count(*) FROM information_schema.tables WHERE table_name = 'account'")
                         .query(Long.class)

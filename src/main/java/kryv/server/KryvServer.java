@@ -37,10 +37,11 @@ public class KryvServer {
     @Bean
     FlywayMigrationStrategy migrations(@Value("${KRYV_MIGRATE:auto}") String mode) {
         return flyway -> {
-            if ("check".equals(mode)) {
-                flyway.validate();
-            } else {
-                flyway.migrate();
+            // With anything else it is better not to start than to change tables that somebody wanted to keep.
+            switch (mode.strip()) {
+                case "auto" -> flyway.migrate();
+                case "check" -> flyway.validate();
+                default -> throw new IllegalStateException("KRYV_MIGRATE has to be auto or check");
             }
         };
     }

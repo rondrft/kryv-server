@@ -16,8 +16,11 @@ import java.util.Optional;
 import java.util.UUID;
 import kryv.server.auth.Sessions;
 import kryv.server.security.Secrets;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -31,6 +34,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 // After the filter that reads the headers of a proxy, if there is one.
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
 class RequestFilter extends OncePerRequestFilter {
+    private static final Logger LOG = LoggerFactory.getLogger(RequestFilter.class);
     private static final int SMALL = 16 * 1024;
     private static final int PUSH = 3 * 1024 * 1024;
     /** In total. The server only limits the wait for each part. */
@@ -93,8 +97,22 @@ class RequestFilter extends OncePerRequestFilter {
         }
     }
 
-    /** Whose the token seems to be. The signature is checked later, because it covers the body. */
+    /**
+     * Whose the token seems to be. The signature is checked later, because it covers the body.
+     *
+     * <p>Nothing else handles a failure of the database here. It must not look like a session that ended, because
+     * the client would forget its own.
+     */
     private UUID account(HttpServletRequest request) {
+        try {
+            return find(request);
+        } catch (DataAccessException e) {
+            LOG.error("Unexpected {} looking for a session", e.getClass().getName());
+            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "internal");
+        }
+    }
+
+    private UUID find(HttpServletRequest request) {
         String header = Optional.ofNullable(request.getHeader("Authorization")).orElse("");
         Sessions.Found found = Optional.of(header)
                 .filter(it -> it.startsWith("Bearer "))

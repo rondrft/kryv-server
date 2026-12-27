@@ -25,6 +25,11 @@ spring:
       # Nothing should wait this long, so it is better to fail than to keep the connection.
       connection-init-sql: SET lock_timeout = '10s'
   flyway:
+    # A connection of its own, because changing a large table can take longer than any request.
+    url: ${spring.datasource.url}
+    user: ${spring.datasource.username}
+    password: ${spring.datasource.password}
+    init-sqls: SET lock_timeout = '10s'
     # The database may still be starting.
     connect-retries: 10
     connect-retries-interval: 3s

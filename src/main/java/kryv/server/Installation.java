@@ -18,7 +18,9 @@ import org.springframework.core.env.PropertySource;
  */
 public final class Installation {
     private static final Set<String> LOCAL = Set.of("localhost", "127.0.0.1", "::1", "[::1]");
-    private static final String DATABASE = "jdbc:postgresql:";
+    private static final String DATABASE = "jdbc:postgresql://";
+    private static final List<String> NEVER_EMPTY = List.of(
+            "KRYV_BIND", "KRYV_PORT", "KRYV_DB_CONNECTIONS", "KRYV_CONNECTIONS", "KRYV_FORWARD_HEADERS", "KRYV_MIGRATE");
 
     private Installation() {}
 
@@ -37,6 +39,13 @@ public final class Installation {
             }
             return value.strip();
         };
+        // Empty is not the same as missing: the address would be every one of this computer, for example.
+        for (String name : NEVER_EMPTY) {
+            String value = variables.apply(name);
+            if (value != null && value.isBlank()) {
+                found.add(name + " is empty: give it a value, or remove it to use the usual one");
+            }
+        }
         String url = read.apply("KRYV_PUBLIC_URL");
         boolean isPublic = !url.isEmpty() && !isLocal(url);
         String bind = read.apply("KRYV_BIND");
@@ -50,9 +59,9 @@ public final class Installation {
 
         String database = read.apply("KRYV_DB_URL");
         if (!database.isEmpty() && !database.startsWith(DATABASE)) {
-            found.add("KRYV_DB_URL has to start with " + DATABASE + "//");
+            found.add("KRYV_DB_URL has to start with " + DATABASE);
         }
-        if (database.contains("password=")) {
+        if (database.contains("password=") || server(database).contains("@")) {
             found.add("KRYV_DB_URL has a password: put it in KRYV_DB_PASSWORD, because errors can show the address");
         }
         if (isPublic) {
@@ -76,6 +85,12 @@ public final class Installation {
         choice(found, "KRYV_FORWARD_HEADERS", read.apply("KRYV_FORWARD_HEADERS"), Set.of("none", "native"));
         choice(found, "KRYV_MIGRATE", read.apply("KRYV_MIGRATE"), Set.of("auto", "check"));
         return found;
+    }
+
+    /** The part of the address with the names of the servers, where some programs accept a user too. */
+    private static String server(String database) {
+        String rest = database.startsWith(DATABASE) ? database.substring(DATABASE.length()) : database;
+        return rest.split("[/?]", 2)[0];
     }
 
     private static boolean isLocal(String url) {
