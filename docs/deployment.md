@@ -83,7 +83,8 @@ time. The answer has the id of the request in `Kryv-Request`, and so does every 
 report a problem with that alone.
 
 There are no addresses, accounts, paths, queries, tokens, names or contents in them, and errors have the class
-and the place without the message. Do not raise the level of `org.springframework.web`, `org.springframework.jdbc`
+and the place without the message. The exception is the connection to the database: its errors have the address of the database, never its
+password. Do not raise the level of `org.springframework.web`, `org.springframework.jdbc`
 or `org.apache.coyote`: at more detailed levels they write tokens.
 
 ## GitHub
