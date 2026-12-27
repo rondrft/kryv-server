@@ -1,7 +1,8 @@
 # Deployment
 
-Nothing here has been deployed yet, and the image has not been built on a machine with Docker. These are the
-conditions that the design assumes, and what has to be decided before the first real user.
+Nothing here has served a real user yet. The steps ran on one Linux machine with Docker 26.1, PostgreSQL 18.7 and nginx
+1.30.9, with throwaway data and clients on Windows, where `./mvnw verify` ran too. What nobody has tried is at the end,
+in [Not tried yet](#not-tried-yet).
 
 ## Settings
 
@@ -12,7 +13,7 @@ users of the machine can see.
 | Variable | Meaning |
 |---|---|
 | `KRYV_PUBLIC_URL` | Address that the clients use, such as `https://sync.example.com`. Without a path or a final slash. Changing it breaks every passkey and every signature that is on its way. |
-| `KRYV_DB_URL`, `KRYV_DB_USER`, `KRYV_DB_PASSWORD` | PostgreSQL database, such as `jdbc:postgresql://db.example.com/kryv?sslmode=verify-full`. The password never goes in the address. |
+| `KRYV_DB_URL`, `KRYV_DB_USER`, `KRYV_DB_PASSWORD` | PostgreSQL database, such as `jdbc:postgresql://db.example.com/kryv?sslmode=verify-full&sslrootcert=/etc/kryv/database-ca.pem`. The password never goes in the address. |
 | `KRYV_GITHUB_CLIENT_ID`, `KRYV_GITHUB_CLIENT_SECRET` | OAuth App. Without them, signing in with GitHub is off. |
 | `KRYV_BIND`, `KRYV_PORT` | Where it listens. By default, `127.0.0.1` and `8080`. The image listens on every address of its container. |
 | `KRYV_FORWARD_HEADERS` | `native` behind a proxy that replaces `X-Forwarded-For`. By default, `none`: behind a proxy everybody would share the limits of one address, and the server warns about it. The proxy has to reach the server from a private address, or the header is ignored. |
@@ -34,18 +35,30 @@ it does not exist.
 
 ## Image
 
-`Dockerfile` builds an image that runs as user 10001, without a shell script, and writes only to `/tmp`. Run it
+`Dockerfile` builds an image that runs as user 10001 and writes only to `/tmp`. Run it
 with a read-only file system, a `/tmp` in memory, no capabilities and `no-new-privileges`, as `compose.yaml`
 does. That file is only to try the server on one computer: its database disappears.
 
+```
+./mvnw verify
+docker build -t kryv-server .
+docker compose up --build
+docker compose down -v
+```
+
+The image is built without tests, so run the first command before.
+
 The base images are fixed by digest, so nothing changes without a commit, and security updates do not arrive
-alone either. At least each month, look for the new digest and change it:
+alone either. Java is copied from the image of Temurin to a clean Alpine, because that one is published more often.
+At least each month, look for the new digests, change them, and look for known vulnerabilities:
 
 ```
+docker buildx imagetools inspect eclipse-temurin:21-jdk-alpine
 docker buildx imagetools inspect eclipse-temurin:21-jre-alpine
+docker buildx imagetools inspect alpine:3.25
+docker save kryv-server -o image.tar
+docker run --rm -v "$PWD:/work" aquasec/trivy image --input /work/image.tar
 ```
-
-Run `./mvnw verify` before building: the image is built without tests.
 
 ## Health
 
@@ -54,8 +67,8 @@ Run `./mvnw verify` before building: the image is built without tests.
 | `/health/live` | The process answers. Restart it if this fails. |
 | `/health/ready` | It can also use the database, and it is not stopping. Send it no requests if this fails, but do not restart it: that does not repair a database. |
 
-They say only `ok` or `unavailable`. They count for the limits of the address that asks. The proxy does not need
-to publish them.
+They say only `ok` or `unavailable`. Without the database, `/health/ready` answers in 3 seconds, so wait at least 5
+for it. They count for the limits of the address that asks. The proxy does not need to publish them.
 
 ## Stopping
 
@@ -75,9 +88,8 @@ or `org.apache.coyote`: at more detailed levels they write tokens.
 
 ## GitHub
 
-Create an OAuth App, not a GitHub App, with the callback `{KRYV_PUBLIC_URL}/v1/auth/github/callback`. It
-needs no permission. Use another one for development. If the secret gets out, create a new one and delete
-the old one: nobody has to sign in again.
+The settings and the way of the browser were tried with a simulated provider. The real one is in
+[Not tried yet](#not-tried-yet).
 
 ## Limits
 
@@ -104,15 +116,14 @@ It needs a proxy with TLS 1.2 or later that:
 - replaces `X-Forwarded-For` instead of adding to it, if `KRYV_FORWARD_HEADERS` is on, with the address alone:
   with a port, each connection would count as another address;
 - limits the connections of each address, and the requests if there are several instances;
-- receives the whole body before passing it on, with a limit of 3 MiB and of time, so that slow clients
-  wait there;
+- receives the whole body before passing it on, with a limit of 3 MiB, so that slow clients wait there;
 - does not change the path or the query, because they are signed;
 - does not log the query of `/v1/auth/`, which has codes that last a few seconds, nor addresses for longer
   than needed;
 - does not cache or compress anything;
 - is the only one that can reach the port of the server.
 
-With nginx, as a start that has to be tested before using it:
+With nginx, in a file of `conf.d`. If it runs in another container, `proxy_pass` has the address of the server:
 
 ```nginx
 # Whoever has one IPv6 address usually has the whole network of 64 bits, so that is what counts.
@@ -170,13 +181,19 @@ server {
 }
 ```
 
+Its limit of time for a body is between two reads, so a client that sends a byte every few seconds keeps its connection.
+The limit of connections for each address is what stops it: it can hold 32, and never reaches the server.
+
+A normal client does not notice these limits. Over them it gets a 429, and tries again later.
+
 Protection from a large attack belongs further out, in the network of the provider. Nothing here helps when the
 line is full.
 
 ## Database
 
-The user of the database needs only its own schema. Connect with `sslmode=verify-full` if it is in another
-machine.
+The user of the database needs only its own schema. If it is in another machine, connect with
+`sslmode=verify-full` and with `sslrootcert`, which names the certificate of whoever signed the one of the database.
+Without `sslrootcert` the server does not start. Mount that file in the container, outside of `/run/secrets`.
 
 **Changing the tables.** Flyway does it when the server starts, before the first request. Each change is a
 transaction: if it fails, nothing changed and the server does not start. Several instances can start at once,
@@ -184,49 +201,69 @@ because the first one takes a lock. A server refuses tables that are newer than 
 version needs the backup of before.
 
 To give the server a user that cannot change tables, run one instance with the owner of the schema and
-`KRYV_MIGRATE=auto` for each version, and the rest with `KRYV_MIGRATE=check`.
+`KRYV_MIGRATE=auto` for each version, and the rest with `KRYV_MIGRATE=check` and this user. Write its password with
+`\password kryv_app` in `psql`, and give the permissions again after each version that adds tables:
+
+```sql
+CREATE ROLE kryv_app LOGIN;
+GRANT USAGE ON SCHEMA public TO kryv_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO kryv_app;
+REVOKE INSERT, UPDATE, DELETE ON flyway_schema_history FROM kryv_app;
+```
 
 While instances of two versions run at once, the older ones can fail to write after the tables change. They damage
 nothing, and the clients try again. Stop them first if you do not want that.
 
-Before each version: make a backup, try the new version with a copy of it, and only then the real one.
+Before each version, make a backup.
 
 ## Backups
 
-The database is everything: the server keeps no files. Use continuous archiving with point-in-time recovery, from
-the provider or with a tool such as pgBackRest, and a copy each day in another place:
+The database is everything: the server keeps no files. These scripts need `pg_dump`, `pg_restore` and `psql`, of the
+version of the database or later. The address goes in `DATABASE` without a password, because the other users of the
+computer see the arguments of a program. The password goes in the file that `PGPASSFILE` names, which only its owner
+can read:
 
 ```
-umask 077
-pg_dump --format=custom --no-owner --no-privileges --file=kryv.dump "$DATABASE"
-pg_restore --exit-on-error --single-transaction --no-owner --no-privileges --dbname="$EMPTY_DATABASE" kryv.dump
+export PGPASSFILE=/etc/kryv/pgpass    # host:port:*:user:password
+DATABASE=postgresql://kryv@db.example.com:5432/kryv tools/backup.sh kryv.dump
 ```
 
-- Neither address can have a password, because the other users of the computer see the arguments of a program.
-  Put it in the file that `PGPASSFILE` names, which only its owner can read. Without privileges in the copy, give
-  again the ones of a server that uses `KRYV_MIGRATE=check`.
-- Encrypt them. They have no contents that can be read, but they have the same metadata as the database and the
-  wrapped keys, which are what somebody would use to guess passwords.
-- Restore one into an empty database each month and start a server on it with `KRYV_MIGRATE=check`. A backup that
-  nobody restored is a hope.
+To restore it, create an empty database, and start one server on it with `KRYV_MIGRATE=check` before opening it to
+anybody:
+
+```
+createdb --host=db.example.com --username=kryv kryv_new
+DATABASE=postgresql://kryv@db.example.com:5432/kryv_new tools/restore.sh kryv.dump
+```
+
+- Only its owner can read the backup. It has no contents that can be read, but it has the same metadata as the
+  database and the wrapped keys, which are what somebody would use to guess passwords. Encrypt it before
+  taking it to another place.
+- It has no permissions of other users. Give again the ones of a server that uses `KRYV_MIGRATE=check`.
+- A backup that was cut restores nothing, and a database that has something is never touched.
+- Restore one each month. A backup that nobody restored is a hope.
 - Keep them for a fixed time. A deleted account stays in them until they expire, so say in the privacy policy how
   long that is.
+
+If the backup is the last state that the clients saw, they go on as if nothing had happened.
 
 **Restoring an old backup is visible to the clients.** Their chain is ahead of the server, so they refuse
 to continue, exactly as with a server that hides changes. That is on purpose. Use the newest point that there
 is, and an old backup only if there is nothing else.
 
 **It also brings back what was revoked since then.** Devices, passkeys and recovery codes that were removed after
-the backup work again. Before opening the server, end every session, so that a device needs the browser to come
-back:
+the backup work again. Restore it with `tools/restore.sh --end-sessions`, so that every device needs the browser to
+come back. Then tell the users to look at their devices and passkeys.
 
-```sql
-UPDATE session SET revoked_at = now() WHERE revoked_at IS NULL;
-DELETE FROM login;
-DELETE FROM passkey_ticket;
-```
+**What each user has to do after an old backup**, also if it is from before a change of the vault key. No computer
+loses what it has:
 
-Then tell the users to look at their devices and passkeys.
+1. In the computer with the latest values, sign in again with `kryv login`. If the plan has no room, choose the old
+   entry of that same computer. Synchronizing still fails.
+2. There, delete the account with `kryv account delete`, and turn it on again with `kryv login`. It gives a new
+   Secret Key.
+3. In each of the others, sign in with `kryv login` and the new Secret Key, and synchronize. A value that was only there
+   stays as a conflict, with both sides.
 
 ## Plans
 
@@ -235,3 +272,15 @@ The plan is in the table `account`. There are no payments yet:
 ```sql
 UPDATE account SET plan = 'pro' WHERE id = '...';
 ```
+
+## Not tried yet
+
+- **The real GitHub.** Create an OAuth App, not a GitHub App, with the callback
+  `{KRYV_PUBLIC_URL}/v1/auth/github/callback`. It needs no permission. Use another one for development. If the
+  secret gets out, create a new one and delete the old one: nobody has to sign in again.
+- **A real domain and its certificate**, and renewing it without stopping the proxy.
+- **Passkeys through the proxy**, which need that domain.
+- **Continuous archiving with point-in-time recovery**, from the provider or with a tool such as pgBackRest. Without
+  it, whatever came after the last backup is lost, and the clients notice.
+- **Encrypting the backups and taking them to another place.**
+- **Another architecture than x86-64**, Kubernetes, and several instances behind one proxy.
