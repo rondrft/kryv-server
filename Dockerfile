@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1
-
 # Fixed by digest. docs/deployment.md says how to update them.
 FROM eclipse-temurin:21-jdk-alpine@sha256:c07bb82e004a166b5d3d63b84ad70e2e822f228505e2e0c0b8dfdc2890d22f13 AS build
 WORKDIR /build

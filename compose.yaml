@@ -1,4 +1,4 @@
-# To try the server on this computer. The database lives in memory and disappears with `docker compose down -v`.
+# To try the server on this computer. The database lives in memory and disappears when its container stops.
 # It is not a deployment: there is no TLS, and nobody else can connect.
 #
 #   docker compose up --build
@@ -40,6 +40,9 @@ services:
       KRYV_PUBLIC_URL: http://localhost:8080
       KRYV_DB_URL: jdbc:postgresql://database:5432/kryv
       KRYV_DB_USER: kryv
+      # Without them it starts, and nobody can create an account. docs/deployment.md says where they come from.
+      KRYV_GITHUB_CLIENT_ID: ${KRYV_GITHUB_CLIENT_ID:-}
+      KRYV_GITHUB_CLIENT_SECRET: ${KRYV_GITHUB_CLIENT_SECRET:-}
     volumes: ["secrets:/run/secrets:ro"]
     ports: ["127.0.0.1:8080:8080"]
     read_only: true

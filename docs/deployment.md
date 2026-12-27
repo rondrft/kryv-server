@@ -15,7 +15,7 @@ users of the machine can see.
 | `KRYV_DB_URL`, `KRYV_DB_USER`, `KRYV_DB_PASSWORD` | PostgreSQL database, such as `jdbc:postgresql://db.example.com/kryv?sslmode=verify-full`. The password never goes in the address. |
 | `KRYV_GITHUB_CLIENT_ID`, `KRYV_GITHUB_CLIENT_SECRET` | OAuth App. Without them, signing in with GitHub is off. |
 | `KRYV_BIND`, `KRYV_PORT` | Where it listens. By default, `127.0.0.1` and `8080`. The image listens on every address of its container. |
-| `KRYV_FORWARD_HEADERS` | `native` behind a proxy that replaces `X-Forwarded-For`. By default, `none`: behind a proxy everybody would share the limits of one address, and the server warns about it. |
+| `KRYV_FORWARD_HEADERS` | `native` behind a proxy that replaces `X-Forwarded-For`. By default, `none`: behind a proxy everybody would share the limits of one address, and the server warns about it. The proxy has to reach the server from a private address, or the header is ignored. |
 | `KRYV_CONNECTIONS` | Open connections of clients, 2000 by default. |
 | `KRYV_DB_CONNECTIONS` | Connections to the database, 20 by default. |
 | `KRYV_MIGRATE` | `auto` changes the tables when it starts. `check` only checks that they are the ones of this version. |
@@ -29,7 +29,8 @@ the environment of the process. If both exist, the environment wins.
 
 **Mistakes.** The server checks its settings before anything else and does not start if something is wrong. It
 names every variable at once and never shows a value. None of these variables can have `${` in it, because it
-would be taken for the name of another one.
+would be taken for the name of another one. The exception is `KRYV_LOG_FORMAT`, which is read before and shown if
+it does not exist.
 
 ## Image
 
@@ -125,6 +126,8 @@ server {
     server_name sync.example.com;
     ssl_protocols TLSv1.2 TLSv1.3;
     access_log /var/log/nginx/kryv.log kryv;
+    # Less serious errors come with the address and the whole query.
+    error_log /var/log/nginx/kryv-error.log crit;
 
     client_max_body_size 3m;
     client_body_timeout 15s;
@@ -132,6 +135,9 @@ server {
 
     location /health/ { return 404; }
     location / {
+        # The clients wait when they get this one, and take any other for a failure.
+        limit_conn_status 429;
+        limit_req_status 429;
         limit_conn kryv_open 32;
         limit_req zone=kryv_rate burst=60 nodelay;
         # Without anything after the port, so that the path arrives as it was signed.
@@ -160,6 +166,9 @@ version needs the backup of before.
 To give the server a user that cannot change tables, run one instance with the owner of the schema and
 `KRYV_MIGRATE=auto` for each version, and the rest with `KRYV_MIGRATE=check`.
 
+While instances of two versions run at once, the older ones can fail to write after the tables change. They damage
+nothing, and the clients try again. Stop them first if you do not want that.
+
 Before each version: make a backup, try the new version with a copy of it, and only then the real one.
 
 ## Backups
@@ -168,10 +177,14 @@ The database is everything: the server keeps no files. Use continuous archiving 
 the provider or with a tool such as pgBackRest, and a copy each day in another place:
 
 ```
-pg_dump --format=custom --no-owner --file=kryv.dump "$DATABASE"
-pg_restore --exit-on-error --single-transaction --no-owner --dbname="$EMPTY_DATABASE" kryv.dump
+umask 077
+pg_dump --format=custom --no-owner --no-privileges --file=kryv.dump "$DATABASE"
+pg_restore --exit-on-error --single-transaction --no-owner --no-privileges --dbname="$EMPTY_DATABASE" kryv.dump
 ```
 
+- Neither address can have a password, because the other users of the computer see the arguments of a program.
+  Put it in the file that `PGPASSFILE` names, which only its owner can read. Without privileges in the copy, give
+  again the ones of a server that uses `KRYV_MIGRATE=check`.
 - Encrypt them. They have no contents that can be read, but they have the same metadata as the database and the
   wrapped keys, which are what somebody would use to guess passwords.
 - Restore one into an empty database each month and start a server on it with `KRYV_MIGRATE=check`. A backup that
