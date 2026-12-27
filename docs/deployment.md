@@ -115,15 +115,35 @@ It needs a proxy with TLS 1.2 or later that:
 With nginx, as a start that has to be tested before using it:
 
 ```nginx
-limit_conn_zone $binary_remote_addr zone=kryv_open:10m;
-limit_req_zone $binary_remote_addr zone=kryv_rate:10m rate=20r/s;
-# Without the query.
-log_format kryv '$time_iso8601 $request_method $uri $status $request_time';
+# Whoever has one IPv6 address usually has the whole network of 64 bits, so that is what counts.
+map $binary_remote_addr $kryv_client {
+    default $binary_remote_addr;
+    "~^(?<network>[\s\S]{8})[\s\S]{8}$" $network;
+}
+limit_conn_zone $kryv_client zone=kryv_open:10m;
+limit_req_zone $kryv_client zone=kryv_rate:10m rate=20r/s;
+# Without the path, which can have the id of a device, or the query. The last value finds the line of the server.
+log_format kryv '$time_iso8601 $request_method $status $request_time $upstream_http_kryv_request';
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name sync.example.com;
+    server_tokens off;
+    # The usual format has the address and the whole query.
+    access_log off;
+    error_log /var/log/nginx/kryv-error.log crit;
+    return 301 https://sync.example.com$request_uri;
+}
 
 server {
     listen 443 ssl;
+    listen [::]:443 ssl;
     http2 on;
     server_name sync.example.com;
+    server_tokens off;
+    ssl_certificate /etc/ssl/kryv/cert.pem;
+    ssl_certificate_key /etc/ssl/kryv/key.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
     access_log /var/log/nginx/kryv.log kryv;
     # Less serious errors come with the address and the whole query.
