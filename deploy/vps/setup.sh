@@ -36,19 +36,35 @@ sshd -t
 # The first value wins, so another file could have changed them before.
 [ "$(sshd -T | grep -c -E '^(passwordauthentication|kbdinteractiveauthentication) no$')" = 2 ] || fail "SSH still accepts passwords"
 systemctl reload ssh
+# What SSH really uses. Closing another one would leave everybody outside.
+ssh_ports=$(sshd -T | awk '$1 == "port" { print $2 }')
+[ -n "$ssh_ports" ] || fail "SSH does not say its port"
 
 say "firewall"
 ufw default deny incoming >/dev/null
 ufw default allow outgoing >/dev/null
-for port in ${KRYV_SSH_PORT:-22}/tcp 80/tcp 443/tcp; do ufw allow "$port" >/dev/null; done
+for port in $ssh_ports 80 443; do ufw allow "$port/tcp" >/dev/null; done
+# Docker accepts what goes to the address of a container before the firewall sees it, so a neighbour in the same
+# network could reach the server without the proxy. Only the containers themselves start a connection through here.
+if ! grep -q DOCKER-USER /etc/ufw/after.rules; then
+    cat >> /etc/ufw/after.rules <<'CONF'
+
+# Kryv: nothing from outside enters a container. The proxy uses the network of the machine.
+*filter
+:DOCKER-USER - [0:0]
+-A DOCKER-USER ! -i br-+ -m conntrack --ctstate NEW -j DROP
+COMMIT
+CONF
+fi
 ufw --force enable >/dev/null
+ufw reload >/dev/null
 
 say "addresses that try SSH again and again"
 install -m 644 /dev/stdin /etc/fail2ban/jail.d/kryv.conf <<CONF
 [sshd]
 enabled = true
 backend = systemd
-port = ${KRYV_SSH_PORT:-22}
+port = $(echo $ssh_ports | tr ' ' ,)
 maxretry = 5
 findtime = 10m
 bantime = 1h

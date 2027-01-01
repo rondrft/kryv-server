@@ -16,6 +16,8 @@ services:
       POSTGRES_USER: kryv
       POSTGRES_DB: kryv
       POSTGRES_PASSWORD_FILE: /run/secrets/KRYV_DB_PASSWORD
+    # Its errors would leave values of the tables in the log.
+    command: ["postgres", "-c", "log_error_verbosity=terse", "-c", "log_min_error_statement=panic"]
     secrets: [KRYV_DB_PASSWORD]
     volumes: ["database:/var/lib/postgresql"]
     tmpfs: ["/var/run/postgresql", "/tmp"]
@@ -46,8 +48,8 @@ services:
     tmpfs: ["/tmp"]
     # The second network is the way out to GitHub, and the one of the port.
     networks: [inside, outside]
-    # Only the proxy of this machine reaches it. Docker opens its ports in front of the firewall, so never
-    # publish one without the address.
+    # Only the proxy of this machine reaches it, with the rule that setup.sh adds to the firewall. Docker opens its
+    # ports in front of it, so never publish one without the address.
     ports: ["127.0.0.1:8080:8080"]
     mem_limit: 1g
     pids_limit: 512

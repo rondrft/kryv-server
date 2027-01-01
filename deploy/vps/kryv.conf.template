@@ -5,6 +5,11 @@ map $binary_remote_addr $kryv_client {
 }
 limit_conn_zone $kryv_client zone=kryv_open:10m;
 limit_req_zone $kryv_client zone=kryv_rate:10m rate=20r/s;
+limit_conn_zone $server_name zone=kryv_all:1m;
+# What does not fit in memory waits in the disk. The folder that the image uses is memory here, and a few slow
+# clients would fill it.
+client_body_temp_path /var/lib/nginx/body;
+proxy_temp_path /var/lib/nginx/answers;
 # Without the path, the query or the address. The last value finds the line of the server.
 log_format kryv '$time_iso8601 $request_method $status $request_time $upstream_http_kryv_request';
 
@@ -56,6 +61,8 @@ server {
         limit_conn_status 429;
         limit_req_status 429;
         limit_conn kryv_open 32;
+        # With the biggest body, 1.5 GB of disk.
+        limit_conn kryv_all 512;
         limit_req zone=kryv_rate burst=60 nodelay;
         # Without anything after the port, so that the path arrives as it was signed.
         proxy_pass http://127.0.0.1:8080;

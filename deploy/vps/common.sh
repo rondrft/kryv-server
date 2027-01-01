@@ -10,5 +10,5 @@ cd /opt/kryv
 compose() { docker compose --env-file /etc/kryv/kryv.env "$@"; }
 backups() {
     RESTIC_PASSWORD_FILE=/etc/kryv/secrets/RESTIC_PASSWORD RESTIC_CACHE_DIR=/var/cache/kryv-restic \
-        restic --quiet -o sftp.args='-i /etc/kryv/backup_key -o BatchMode=yes -o UserKnownHostsFile=/etc/kryv/backup_host' "$@"
+        restic --quiet --retry-lock 10m -o sftp.args='-i /etc/kryv/backup_key -o BatchMode=yes -o UserKnownHostsFile=/etc/kryv/backup_host' "$@"
 }

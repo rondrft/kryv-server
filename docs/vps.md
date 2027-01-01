@@ -24,7 +24,8 @@ applies to it and the server sees the address of each client, also with IPv6.
 `setup.sh` changes this:
 
 - SSH only accepts keys. It refuses to continue if no user has one.
-- The firewall closes everything but those three ports. `KRYV_SSH_PORT` changes the first one.
+- The firewall closes everything but the port of SSH, whichever it is, 80 and 443. It also closes the way that Docker opens to its
+  containers, which a neighbour in the same network could use to skip the proxy.
 - An address that fails five times in SSH waits for an hour, and longer each time.
 - Security updates install themselves, and the machine restarts at 4:30 when one needs it. They do not change the
   containers: see [Updating](#updating).
@@ -94,8 +95,9 @@ Docker already has other settings. If the same provider has something else of yo
    /opt/kryv/backup.sh init
    ```
 
-5. **Copy `/etc/kryv/secrets/RESTIC_PASSWORD` and `/etc/kryv/backup_key` to a place outside of this machine**, such as a password manager.
-   Without the first one nobody can open the backups, and they are for the day when this machine does not exist.
+5. **Copy `/etc/kryv/secrets/RESTIC_PASSWORD`, `/etc/kryv/backup_key` and `/etc/kryv/backup_host` to a place outside of this machine**, such as a
+   password manager. Without the first one nobody can open the backups, and they are for the day when this machine does not exist. The
+   last one is how the new machine knows that the one of the backups is the real one.
 6. `/opt/kryv/start.sh`, `/opt/kryv/backup.sh save`, `/opt/kryv/backup.sh test` and `/opt/kryv/health.sh`. The last one has to say
    that everything works.
 7. From another computer, `kryv login --server https://sync.example.com`.
@@ -129,15 +131,22 @@ if none was restored in 35 days.
 Whoever controls this machine can also delete the backups, because it has their key. If the other side offers copies of
 its own disk, or folders that only accept new files, turn that on.
 
-**To go back to one** in the same machine: `backup.sh list`, and `backup.sh restore ID`. The database of now stays as
-`kryv_before`, every device has to sign in again, and [deployment.md](deployment.md#backups) says what each user does. When you
-no longer need the one of before, delete it, because it also has the accounts that somebody deleted since:
+**To go back to one** in the same machine: `backup.sh list`, and `backup.sh restore ID`. If it fails or you interrupt it, the database of
+before returns to its place. If it ends, that one stays as `kryv_before_` and the time, every device has to sign in again, and
+[deployment.md](deployment.md#backups) says what each user does. When you no longer need it, delete it, because it also has the accounts that
+somebody deleted since:
 
 ```sh
-docker exec kryv-database-1 psql -U kryv -d postgres -c 'DROP DATABASE kryv_before'
+docker exec kryv-database-1 psql -U kryv -d postgres -l
+docker exec kryv-database-1 psql -U kryv -d postgres -c 'DROP DATABASE kryv_before_20270101120000'
 ```
 
-**If the machine is lost**, in a new one: send the folder and the image, run `setup.sh`, put `RESTIC_PASSWORD`, `backup_key`, the
+If the machine turns off in the middle, nothing can put it back by itself. The list shows a `kryv_before_`, and that is the good one: with the server
+stopped, `DROP DATABASE kryv`, and then `ALTER DATABASE kryv_before_... RENAME TO kryv`.
+
+Old backups are not deleted while the clock is not synchronized, or if there is one from the future. The service then fails and says so.
+
+**If the machine is lost**, in a new one: send the folder and the image, run `setup.sh`, put `RESTIC_PASSWORD`, `backup_key`, `backup_host`, the
 settings and the two values of GitHub in their places, and run `start.sh`. It starts empty. Then run `backup.sh list` and
 `backup.sh restore ID` with the last one from before, because the new machine may have already saved an empty one.
 With everything at hand it took less than a minute in the test, and two clients went on afterwards.
