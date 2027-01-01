@@ -1,0 +1,8 @@
+[Unit]
+Description=Restores the last backup of Kryv to check it
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/kryv/backup.sh test

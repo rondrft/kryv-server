@@ -1,0 +1,10 @@
+[Unit]
+Description=Checks that Kryv works
+
+[Timer]
+OnCalendar=*:0/5
+AccuracySec=10s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

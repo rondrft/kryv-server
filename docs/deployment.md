@@ -1,5 +1,7 @@
 # Deployment
 
+[On one small machine](vps.md) has a kit that does most of this, step by step.
+
 Nothing here has served a real user yet. The steps ran on one Linux machine with Docker 26.1, PostgreSQL 18.7 and nginx
 1.30.9, with throwaway data and clients on Windows, where `./mvnw verify` ran too. What nobody has tried is at the end,
 in [Not tried yet](#not-tried-yet).
@@ -279,9 +281,9 @@ UPDATE account SET plan = 'pro' WHERE id = '...';
 - **The real GitHub.** Create an OAuth App, not a GitHub App, with the callback
   `{KRYV_PUBLIC_URL}/v1/auth/github/callback`. It needs no permission. Use another one for development. If the
   secret gets out, create a new one and delete the old one: nobody has to sign in again.
-- **A real domain and its certificate**, and renewing it without stopping the proxy.
+- **A real domain and its certificate.** The kit for one machine got and renewed one from a certificate authority for tests.
 - **Passkeys through the proxy**, which need that domain.
 - **Continuous archiving with point-in-time recovery**, from the provider or with a tool such as pgBackRest. Without
   it, whatever came after the last backup is lost, and the clients notice.
-- **Encrypting the backups and taking them to another place.**
+
 - **Another architecture than x86-64**, Kubernetes, and several instances behind one proxy.

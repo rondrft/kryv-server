@@ -1,0 +1,88 @@
+# The server on one small machine. setup.sh prepares it, and docs/vps.md has the steps.
+# The settings come from /etc/kryv/kryv.env, and the secrets from /etc/kryv/secrets, which only root can open.
+name: kryv
+
+x-common: &common
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+
+services:
+  database:
+    <<: *common
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    environment:
+      POSTGRES_USER: kryv
+      POSTGRES_DB: kryv
+      POSTGRES_PASSWORD_FILE: /run/secrets/KRYV_DB_PASSWORD
+    secrets: [KRYV_DB_PASSWORD]
+    volumes: ["database:/var/lib/postgresql"]
+    tmpfs: ["/var/run/postgresql", "/tmp"]
+    # It starts as root to give the folder to its user, and then changes to it.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    networks: [inside]
+    mem_limit: 512m
+    shm_size: 128m
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "kryv", "-d", "kryv"]
+      interval: 10s
+      start_period: 30s
+      start_interval: 1s
+
+  server:
+    <<: *common
+    image: kryv-server:${KRYV_VERSION:?}
+    pull_policy: never
+    depends_on:
+      database: {condition: service_healthy}
+    environment:
+      KRYV_PUBLIC_URL: https://${KRYV_HOST:?}
+      KRYV_DB_URL: jdbc:postgresql://database:5432/kryv
+      KRYV_DB_USER: kryv
+      KRYV_FORWARD_HEADERS: native
+    secrets: [KRYV_DB_PASSWORD, KRYV_GITHUB_CLIENT_ID, KRYV_GITHUB_CLIENT_SECRET]
+    tmpfs: ["/tmp"]
+    # The second network is the way out to GitHub, and the one of the port.
+    networks: [inside, outside]
+    # Only the proxy of this machine reaches it. Docker opens its ports in front of the firewall, so never
+    # publish one without the address.
+    ports: ["127.0.0.1:8080:8080"]
+    mem_limit: 1g
+    pids_limit: 512
+    stop_grace_period: 40s
+
+  proxy:
+    <<: *common
+    image: nginx:stable-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    depends_on: [server]
+    environment:
+      KRYV_HOST: ${KRYV_HOST:?}
+      KRYV_ACME: ${KRYV_ACME:?}
+      NGINX_ENTRYPOINT_LOCAL_RESOLVERS: "1"
+    # It uses the network of the machine. With one of Docker, IPv6 clients could all have the same address,
+    # and the firewall would not apply.
+    network_mode: host
+    # DAC_READ_SEARCH: at the start it reads the certificate that it saved as another user. Without it, each start
+    # would ask for a new one, and there is a limit of five each week.
+    cap_add: [CHOWN, DAC_READ_SEARCH, NET_BIND_SERVICE, SETGID, SETUID]
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./kryv.conf.template:/etc/nginx/templates/kryv.conf.template:ro
+      - certificates:/var/lib/nginx
+    tmpfs: ["/etc/nginx/conf.d", "/var/cache/nginx", "/run"]
+    mem_limit: 128m
+
+networks:
+  inside: {internal: true}
+  outside: {}
+
+volumes:
+  database: {}
+  certificates: {}
+
+secrets:
+  KRYV_DB_PASSWORD: {file: /etc/kryv/secrets/KRYV_DB_PASSWORD}
+  KRYV_GITHUB_CLIENT_ID: {file: /etc/kryv/secrets/KRYV_GITHUB_CLIENT_ID}
+  KRYV_GITHUB_CLIENT_SECRET: {file: /etc/kryv/secrets/KRYV_GITHUB_CLIENT_SECRET}

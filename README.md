@@ -51,6 +51,7 @@ database refuses most requests. `osv-scanner scan -L pom.xml` is an alternative 
 - [Threat model](docs/threat-model.md)
 - [Account recovery](docs/account-recovery.md)
 - [Deployment](docs/deployment.md)
+- [On one small machine](docs/vps.md)
 
 ## Contributing
 

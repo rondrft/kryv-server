@@ -1,0 +1,8 @@
+[Unit]
+Description=Encrypted backup of Kryv
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/kryv/backup.sh save
