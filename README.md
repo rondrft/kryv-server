@@ -7,6 +7,9 @@ The server never sees a variable, a name or a path. It stores what the devices e
 which they send it, and what it needs to know who may read it. [The threat model](docs/threat-model.md)
 says exactly what it can see and what it can still do.
 
+**Experimental, and not externally audited.** Nobody outside of the project has reviewed the code or the protocol.
+To run one, [docs/vps.md](docs/vps.md) has every step for a small machine.
+
 ## Run it on your computer
 
 It needs Java 21 or later, and `unzip` for `mvnw` in a Unix shell: the checksum is the one of the zip. To try it without GitHub nor a database:
