@@ -13,6 +13,7 @@ echo | timeout 10 openssl s_client -connect 127.0.0.1:443 -servername "$KRYV_HOS
     | openssl x509 -noout -checkend $((${KRYV_CERTIFICATE_DAYS:-10} * 86400)) > /dev/null 2>&1 || wrong+=("the certificate ends soon, and was not renewed")
 [ "$(df --output=pcent / | tr -dc 0-9)" -lt 85 ] || wrong+=("the disk is almost full")
 older /var/lib/kryv/last-backup 1560 && wrong+=("there is no backup of the last 26 hours")
+systemctl is-failed --quiet kryv-backup.service && wrong+=("the last backup had a problem: journalctl -u kryv-backup says which")
 older /var/lib/kryv/last-restore-test 50400 && wrong+=("no backup was restored in the last 35 days")
 [ -e /var/run/reboot-required ] && [ -n "$(find /var/run/reboot-required -mmin +2880)" ] && wrong+=("it has needed a restart for two days")
 
